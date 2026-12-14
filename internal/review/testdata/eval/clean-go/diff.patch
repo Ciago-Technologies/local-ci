@@ -1,0 +1,20 @@
+diff --git a/mathx.go b/mathx.go
+new file mode 100644
+--- /dev/null
++++ b/mathx.go
+@@ -0,0 +1,15 @@
++package mathx
++
++func Add(a, b int) int {
++	return a + b
++}
++
++func Clamp(v, lo, hi int) int {
++	if v < lo {
++		return lo
++	}
++	if v > hi {
++		return hi
++	}
++	return v
++}

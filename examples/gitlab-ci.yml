@@ -11,10 +11,13 @@
 #
 # MR comment: when the job runs for a merge request
 # ($CI_MERGE_REQUEST_IID is set), the diff is posted as an MR note
-# via the GitLab API using $CI_JOB_TOKEN (scripts/post-gitlab-mr.py).
-# If posting fails (token scope, forks), the diff is still in the
-# job log and the job still fails on differences — the comment is
-# best-effort, never silent.
+# via the GitLab API (scripts/post-gitlab-mr.py). Posting needs a
+# project access token with the `api` scope stored as the masked
+# CI/CD variable LOCALCI_GITLAB_TOKEN — a plain CI_JOB_TOKEN gets
+# HTTP 401 from the notes endpoint (verified live 2026-12-02).
+# Without the variable the script falls back to CI_JOB_TOKEN,
+# attempts the post, and prints the 401 — best-effort: the diff
+# is still in the job log and the job still fails on differences.
 
 stages:
   - test
@@ -22,18 +25,44 @@ stages:
 localci-check:
   stage: test
   image: golang:1.23
+  variables:
+    # Bump this one line to move to a newer LocalCI release.
+    LOCALCI_VERSION: "v0.16.1"
   script:
-    - go install github.com/Ciago-Technologies/local-ci@latest
+    # Install LocalCI from the GitLab release. `go install
+    # github.com/Ciago-Technologies/local-ci@latest` also works,
+    # but @latest resolves via GitHub tags, which currently lag
+    # the GitLab releases (v0.7.4 vs v0.16.1) — the release binary
+    # gets you the review and hermetic-execution features.
+    - |
+      BASE="https://gitlab.com/api/v4/projects/89700074/packages/generic/localci/$LOCALCI_VERSION"
+      curl -fsSL -o localci_linux_amd64.tar.gz "$BASE/localci_linux_amd64.tar.gz"
+      curl -fsSL -o checksums.txt "$BASE/checksums.txt"
+      # Verify the download before running it. checksums.txt lists
+      # every release archive, so check only our file's line.
+      grep " localci_linux_amd64.tar.gz$" checksums.txt | sha256sum -c -
+      tar -xzf localci_linux_amd64.tar.gz
+    # The release binary is named localci (go install would name it local-ci).
+    - export PATH="$PWD:$PATH"
     - localci capture -o ci.json
     - |
       set +e
-      localci diff --workflows .github/workflows .localci/local.json ci.json > localci-diff.txt 2>&1
+      # Workflow-aware filtering only when the repo actually has
+      # GitHub workflow files; without them, diff shows everything.
+      WF_ARGS=""
+      if [ -d .github/workflows ]; then
+        WF_ARGS="--workflows .github/workflows"
+      fi
+      # --ignore git_commit: a baseline's commit always differs
+      # from the MR head, so it is noise in CI (the GitHub Action
+      # passes the same flag).
+      localci diff $WF_ARGS --ignore git_commit .localci/local.json ci.json > localci-diff.txt 2>&1
       DIFF_EXIT=$?
       set -e
       cat localci-diff.txt
       # Save the diff as Markdown for the MR comment.
       { echo '# LocalCI — local vs CI'; echo ''; echo '```'; cat localci-diff.txt; echo '```'; } > localci-diff.md
-    - python3 scripts/post-gitlab-mr.py || echo "LocalCI: MR comment step failed (see above); the diff is in the job log."
+    - python3 scripts/post-gitlab-mr.py || echo "LocalCI - MR comment step failed (see above); the diff is in the job log."
     - exit $DIFF_EXIT
   artifacts:
     when: always

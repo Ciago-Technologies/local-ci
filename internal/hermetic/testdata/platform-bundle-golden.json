@@ -1,0 +1,199 @@
+{
+  "bundle_version": "1.0",
+  "fingerprint": {
+    "arch": "amd64",
+    "captured_at": "2026-12-05T10:00:00Z",
+    "case_sensitive": true,
+    "container_image": "golang:1.23",
+    "cpu_count": 8,
+    "env_names": [
+      "CI",
+      "HOME",
+      "PATH"
+    ],
+    "executable_files": 3,
+    "format_version": 1,
+    "git_commit": "9f2a1c4e5b6d7a8f9e0a1b2c3d4e5f6a7b8c9d0e",
+    "line_endings": "lf",
+    "locale": "en_US.UTF-8",
+    "lockfiles": {
+      "go.sum": "74baf74cb676c9201d6762feaffdcaff2a1814c3a1cd473834119a0de485ba5d"
+    },
+    "memory_mb": 16384,
+    "os": "linux",
+    "os_release": "ubuntu 24.04",
+    "runner_image": "ubuntu24/20251123.1",
+    "runtimes": {
+      "go": "1.23.4",
+      "node": "20.11.0"
+    },
+    "services": {
+      "postgres": "postgres:16"
+    },
+    "symlinks": 1,
+    "timezone": "Asia/Kolkata",
+    "tools": {
+      "docker": "27.5.1",
+      "git": "2.43.0"
+    }
+  },
+  "job_result": {
+    "artifacts": [
+      {
+        "content_type": "application/zip",
+        "name": "build-dist.zip",
+        "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        "size_bytes": 12345678
+      }
+    ],
+    "attempt": 1,
+    "cache_entries": [
+      {
+        "duration_seconds": 0.4,
+        "key": "49d12bd27ca809109724a03ebeb5eb6b4b9a1afd35cedbb9f3987a664b007d8e",
+        "outcome": "hit",
+        "step": "Test"
+      }
+    ],
+    "commit": "9f2a1c4e5b6d7a8f9e0a1b2c3d4e5f6a7b8c9d0e",
+    "env_hash": "93ce96615b18558c1366153c204899a419a076acd6a95fbafc02ad183ccc8dc9",
+    "env_names": [
+      "CI",
+      "NODE_ENV"
+    ],
+    "execution_seconds": 272,
+    "fingerprint": {
+      "arch": "amd64",
+      "captured_at": "2026-12-05T10:00:00Z",
+      "case_sensitive": true,
+      "container_image": "golang:1.23",
+      "cpu_count": 8,
+      "env_names": [
+        "CI",
+        "HOME",
+        "PATH"
+      ],
+      "executable_files": 3,
+      "format_version": 1,
+      "git_commit": "9f2a1c4e5b6d7a8f9e0a1b2c3d4e5f6a7b8c9d0e",
+      "line_endings": "lf",
+      "locale": "en_US.UTF-8",
+      "lockfiles": {
+        "go.sum": "74baf74cb676c9201d6762feaffdcaff2a1814c3a1cd473834119a0de485ba5d"
+      },
+      "memory_mb": 16384,
+      "os": "linux",
+      "os_release": "ubuntu 24.04",
+      "runner_image": "ubuntu24/20251123.1",
+      "runtimes": {
+        "go": "1.23.4",
+        "node": "20.11.0"
+      },
+      "services": {
+        "postgres": "postgres:16"
+      },
+      "symlinks": 1,
+      "timezone": "Asia/Kolkata",
+      "tools": {
+        "docker": "27.5.1",
+        "git": "2.43.0"
+      }
+    },
+    "fingerprint_hash": "b53598982cda3d7702816426204d4721e7499b9f1f2e7a627af4971952207158",
+    "finished_at": "2026-12-05T10:05:12Z",
+    "image_actual": "golang:1.23@sha256:ba986a3cc02317d9fd8be478d0ca1b6ec98697a948c976436a85376e50e12a60",
+    "job_id": "job_01JXYZ00000000000000000001",
+    "job_name": "test",
+    "queue_seconds": 3,
+    "runner_id": "runner_01JXYZ00000000000000000001",
+    "services": [
+      {
+        "image_actual": "postgres@sha256:59ab5ab3c94d2f5bf4f2895b2c7d1ee62ccb27127ac7f9da36862593d17ed34e",
+        "name": "db"
+      }
+    ],
+    "spec_version": "1.0",
+    "started_at": "2026-12-05T10:00:40Z",
+    "status": "success",
+    "steps": [
+      {
+        "command": [
+          "go",
+          "test",
+          "./..."
+        ],
+        "duration_seconds": 250,
+        "exit_code": 0,
+        "log_ref": {
+          "byte_range": [
+            0,
+            54321
+          ],
+          "log_sha256": "83935cc53704f265d2a5c68311ed65146c610f9d20b585b7330e61250937be9f"
+        },
+        "name": "Test",
+        "status": "success"
+      },
+      {
+        "duration_seconds": 22,
+        "exit_code": 0,
+        "log_ref": {
+          "byte_range": [
+            54321,
+            55555
+          ],
+          "log_sha256": "83935cc53704f265d2a5c68311ed65146c610f9d20b585b7330e61250937be9f"
+        },
+        "name": "Vet",
+        "script": "go vet ./...",
+        "status": "success"
+      }
+    ],
+    "test_results": [
+      {
+        "cached": false,
+        "duration_ms": 182,
+        "flaky": false,
+        "name": "TestAuthLogin",
+        "package": "api/internal/auth",
+        "status": "pass",
+        "step": "Test"
+      },
+      {
+        "cached": false,
+        "duration_ms": 240,
+        "flaky": false,
+        "name": "TestAuthTokenExpiry",
+        "package": "api/internal/auth",
+        "status": "pass",
+        "step": "Test"
+      },
+      {
+        "cached": true,
+        "duration_ms": 95,
+        "flaky": false,
+        "name": "TestCacheKeyVectors",
+        "package": "api/internal/hermetic",
+        "status": "pass",
+        "step": "Test"
+      },
+      {
+        "cached": false,
+        "duration_ms": 0,
+        "flaky": false,
+        "name": "TestPostgresIntegration",
+        "package": "api/internal/db",
+        "status": "skip",
+        "step": "Test"
+      }
+    ],
+    "tests": {
+      "failed": 0,
+      "flaky_suspected": [],
+      "passed": 3,
+      "skipped": 1,
+      "total": 4
+    },
+    "tree_hash": "347ec2ec3980d4218aa01511ec959f363cea235443b0e016ba3676fa413e1401"
+  }
+}

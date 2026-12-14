@@ -1,0 +1,16 @@
+diff --git a/cache.go b/cache.go
+new file mode 100644
+--- /dev/null
++++ b/cache.go
+@@ -0,0 +1,11 @@
++package cache
++
++var store = map[string]string{}
++
++func Put(k, v string) {
++	store[k] = v
++}
++
++func Get(k string) string {
++	return store[k]
++}

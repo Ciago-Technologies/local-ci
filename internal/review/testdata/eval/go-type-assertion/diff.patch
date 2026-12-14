@@ -1,0 +1,11 @@
+diff --git a/conv.go b/conv.go
+new file mode 100644
+--- /dev/null
++++ b/conv.go
+@@ -0,0 +1,6 @@
++package conv
++
++func Name(v any) string {
++	s := v.(string)
++	return s
++}

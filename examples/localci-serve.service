@@ -1,0 +1,27 @@
+[Unit]
+Description=LocalCI always-on review service
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=localci
+Group=localci
+ExecStart=/usr/local/bin/localci serve --config /etc/localci/serve.yaml
+EnvironmentFile=/etc/localci/serve.env
+WorkingDirectory=/var/lib/localci-serve
+# Resource caps: on a shared host, reviews must never starve
+# co-located services. Tune to your host.
+CPUQuota=50%
+MemoryMax=512M
+Restart=on-failure
+RestartSec=5
+# Hardening
+NoNewPrivileges=true
+ProtectSystem=strict
+ProtectHome=true
+PrivateTmp=true
+ReadWritePaths=/var/lib/localci-serve
+
+[Install]
+WantedBy=multi-user.target

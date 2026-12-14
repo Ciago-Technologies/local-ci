@@ -1,0 +1,32 @@
+{
+ "findings": [
+  {
+   "file": "page.go",
+   "line": 7,
+   "severity": "warning",
+   "confidence": 0.9,
+   "category": "logic",
+   "title": "Off-by-one: last item dropped when page ends at slice end",
+   "evidence": "end = len(items) - 1",
+   "suggestion": "end = len(items)"
+  },
+  {
+   "file": "page.go",
+   "line": 4,
+   "severity": "warning",
+   "confidence": 0.55,
+   "category": "api-misuse",
+   "title": "Negative page may panic",
+   "evidence": "start := page * size"
+  }
+ ],
+ "verdicts": {
+  "logic": {
+   "verdict": "confirmed"
+  },
+  "api-misuse": {
+   "verdict": "needs_validation",
+   "missing_fact": "whether callers guarantee page >= 0"
+  }
+ }
+}

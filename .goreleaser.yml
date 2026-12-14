@@ -17,10 +17,32 @@ archives:
   - name_template: "localci_{{ .Os }}_{{ .Arch }}"
     format_overrides:
       - goos: windows
-        format: zip
+        formats: [zip]
 
 checksum:
   name_template: checksums.txt
+
+# Release integrity (pipeline hardening): cosign keyless signing
+# of the checksums file (verify: cosign verify-blob with the
+# workflow identity) and a Syft SBOM per archive. Keyless signing
+# needs cosign + an OIDC token in the release environment — the
+# release workflow installs cosign/syft and grants
+# id-token: write. Signing activates on the next GitHub release;
+# GitLab releases remain checksum-only until then.
+signs:
+  - artifacts: checksum
+    cmd: cosign
+    args:
+      - "sign-blob"
+      - "--yes"
+      - "--output-signature=${signature}"
+      - "--output-certificate=${certificate}"
+      - "${artifact}"
+    signature: "${artifact}.sig"
+    certificate: "${artifact}.pem"
+
+sboms:
+  - artifacts: archive
 
 changelog:
   sort: asc

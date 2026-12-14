@@ -1,0 +1,15 @@
+{
+ "findings": [
+  {
+   "file": "app.js",
+   "line": 2,
+   "severity": "warning",
+   "confidence": 0.9,
+   "category": "xss",
+   "title": "innerHTML with unsanitised input",
+   "evidence": "el.innerHTML = \"<b>\" + name + \"</b>\";",
+   "suggestion": "el.textContent = name;"
+  }
+ ],
+ "verdicts": {}
+}

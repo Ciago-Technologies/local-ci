@@ -134,7 +134,7 @@ if [ "$got_exit" -ne 0 ]; then
   echo "FAIL: scenario run exited $got_exit, want 0"
   fail=1
 elif ! grep -q "image: ubuntu:24.04 (from runs-on ubuntu-latest)" "$TMP/run/out.txt" \
-  || ! grep -q "sh -c 'npm test -- --watchAll=false'" "$TMP/run/out.txt" \
+  || ! grep -q "bash -e -c 'npm test -- --watchAll=false'" "$TMP/run/out.txt" \
   || ! grep -q "STRIPE_KEY reference secrets" "$TMP/run/out.txt" \
   || ! grep -q "services (postgres:16)" "$TMP/run/out.txt"; then
   echo "FAIL: scenario run did not show the expected image, command, and warnings"

@@ -6,9 +6,9 @@ Find out in CI why it differs from local — before you merge.
 
 1. You commit a baseline fingerprint from your laptop: `.localci/local.json`
 2. On every PR, the action captures a fresh fingerprint in CI
-3. It diffs the two, comments the diff on the PR, uploads both fingerprints as artifacts, and fails the check when they differ
+3. It diffs the two, comments the diff on the PR, uploads the CI fingerprint and the diff as artifacts, and fails the check when they differ
 
-It never sees env var values — `localci` only records env var **names** (unless you opt in with `--include-values` for specific safe vars at capture time).
+Env var **names** only by default; values are recorded only for vars you explicitly name with `--include-values` at capture time — never name a secret there: opted-in values appear in diffs and PR comments (SARIF output redacts them).
 
 The diff is **workflow-aware** (Phase 3): it reads `.github/workflows`
 and only reports mismatches in runtimes / env vars the jobs actually
@@ -42,13 +42,13 @@ Copy `examples/pr-check.yml` to `.github/workflows/localci.yml` in your repo, pu
 | Output | Description |
 | --- | --- |
 | `has-differences` | `'true'` when CI differs from the baseline |
-| `diff` | Human-readable diff output (empty when they match) |
+| `diff` | Human-readable diff output; when they match it is the line `No differences — local and CI fingerprints match.` (empty only when no baseline was found) |
 
 ## What the check does
 
 - **Baseline missing:** the check passes with a warning and tells you how to create the baseline. It does not fail your first PR.
 - **Differences found:** the diff is in the job log, as a PR comment, and in the `localci-fingerprints` artifact (`ci.json` + `localci-diff.md`). The check fails unless `fail-on-diff` is `'false'`.
-- **No differences:** the check passes silently.
+- **No differences:** the check passes; the job log shows `No differences — local and CI fingerprints match.` and no PR comment is posted.
 - **CPU / memory:** reported as `[info]` in the diff, and hidden by workflow-aware diffing. A laptop and a CI runner rarely have the same hardware, so treat those lines as context, not as a failure cause.
 - **Severity:** `[critical]` (missing env/runtime, major version change, lockfile drift) is the most likely cause of a CI failure; `[warning]` (minor version drift, timezone, locale) may be; `[info]` usually isn't. Every difference also carries a `Fix:` suggestion.
 - **Lockfile detail:** when a lockfile changes, the diff names the packages — "react 18.2.0 → 18.3.0, axios added, moment removed" — instead of just showing two hashes. Supported: package-lock, yarn, pnpm, Cargo, poetry, Gemfile, composer, go.sum, Pipfile.
@@ -87,19 +87,27 @@ git add .localci && git commit -m "Add LocalCI baselines"
 ```
 
 Then use `baseline-dir` (see `examples/pr-check-matrix.yml`).
-The action picks the baseline matching each runner — same OS and
-arch, same runtime major versions. Matching is by fingerprint
-content, not by file name, so any naming convention works. A cell
-with no matching baseline warns and passes, like a missing baseline.
+The action picks the **best-scoring** baseline for each runner:
+an OS mismatch disqualifies a candidate whenever a same-OS
+candidate exists; within that pool, candidates score on OS,
+arch, and runtimes present with the same major version (a
+candidate with no OS or runtime overlap scores 0 and cannot
+win). If no same-OS baseline exists, the best-scoring
+different-OS baseline is used with a warning. Matching is by
+fingerprint content, not by file name, so any naming convention
+works. A cell with no matching baseline warns and passes, like
+a missing baseline.
 
 ## FAQ
 
 **Do I need a release of localci first?**
-No. The action builds `localci` from source with Go 1.23, so it works from `main` / a tag / a branch.
+No. The action builds `localci` from source with Go 1.26.11 (the module itself requires Go 1.23+), so it works from `main` / a tag / a branch.
 
 **Which version should I pin?**
-`Ciago-Technologies/local-ci@v0.7.4` — the current Marketplace release.
-`@v1` comes at launch, once the API is stable.
+`Ciago-Technologies/local-ci@v0.7.4` — the latest GitHub release.
+`@v1` comes at launch, once the API is stable. (The Marketplace
+listing published at v0.4.1 is not currently reachable, checked
+2026-12-02; pinning by tag works the same.)
 
 **Does it work on forks?**
 The diff and artifacts work on forks. The PR comment can fail on forks (GitHub token permissions) — the action logs a warning and continues; the diff is still in the job log.

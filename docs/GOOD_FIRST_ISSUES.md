@@ -75,16 +75,18 @@ the container before the step runs.
 
 ## 4. SARIF output for `localci diff`
 
-**Status: done in v0.7.4** — `localci diff --sarif -o out.sarif` writes SARIF 2.1.0, one result per difference (error/warning/note by severity), rule id from the diff field.
+**Status: done in v0.7.4** — `localci diff --sarif -o out.sarif` writes SARIF 2.1.0, one result per difference (error/warning/note by severity), rule id sanitised from the diff field. Like the human and JSON forms, `--sarif` still exits 1 when differences are found (0 on match, 2 on error) — account for that in CI steps that upload the SARIF file.
 
 **Labels:** good first issue
 
 Let CI systems that understand SARIF (GitHub code scanning, GitLab)
 show LocalCI diffs as findings. Add `localci diff --sarif -o out.sarif`:
 
-1. One SARIF `result` per difference: rule id from the diff key
-   (e.g. `env:STRIPE_KEY`), level `error` for critical, `warning`
-   for warning, `note` for info, message = the diff detail + fix.
+1. One SARIF `result` per difference: rule id sanitised from the
+   diff key (e.g. `env:STRIPE_KEY` → `env-STRIPE_KEY`), level
+   `error` for critical, `warning` for warning, `note` for info,
+   message = the diff detail + fix. Opted-in env values are
+   redacted in SARIF output.
 2. Keep the existing human and `--json` outputs untouched.
 3. Add a test that the SARIF file parses and contains the known
    fixture differences.

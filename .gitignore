@@ -15,3 +15,12 @@ localci
 .idea/
 .vscode/
 *.swp
+
+# LocalCI runtime state (repo index, last review) — machine-local.
+# .localci/local.json (baseline) and .localci/learnings.yaml stay tracked.
+.localci/index/
+.localci/last-review.json
+
+# Secrets / local env — never commit real values (.env.example is the template)
+.env*
+!.env.example

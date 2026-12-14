@@ -11,18 +11,27 @@
 #      in your repo.
 #
 # The action builds localci from source (no release download needed),
-# captures ci.json, diffs it against the baseline, uploads both
-# fingerprints as artifacts, comments the diff on the PR, and fails
-# the check when differences are found (unless fail-on-diff is false).
+# captures ci.json, diffs it against the baseline, uploads the CI
+# fingerprint and the diff as artifacts, comments the diff on the
+# PR, and fails the check when differences are found (unless
+# fail-on-diff is false).
 #
 # Phase 3: the diff is workflow-aware — it reads .github/workflows
 # and only reports mismatches in runtimes / env vars the jobs
 # actually use. Each difference carries a severity (critical /
 # warning / info) and a suggested fix.
 #
-# Note: this action never sees env var values — localci only records
-# env var names, never values (unless you opt in with
-# --include-values for specific safe vars at capture time).
+# Note: env var names only by default; values are recorded only
+# for vars explicitly named with --include-values at capture time
+# — never name a secret there: opted-in values appear in diffs
+# and PR comments (SARIF output redacts them).
+#
+# Hardening (Batch A): inputs reach shell scripts only via env:
+# variables (never ${{ }} interpolation inside run:), the
+# GITHUB_OUTPUT heredoc delimiter is random, and diff text is
+# sanitised (workflow-command lines neutralised, markdown fences
+# escaped) before it reaches the log, outputs, or PR comment —
+# diff content is influenced by repo-committed fingerprints.
 name: Ciago LocalCI
 description: Find out in CI why it differs from local — before you merge.
 author: Ciago Technologies
@@ -57,38 +66,48 @@ outputs:
     description: "'true' when the CI fingerprint differs from the baseline."
     value: ${{ steps.diff.outputs.has-differences }}
   diff:
-    description: The human-readable diff output (empty when they match).
+    description: "The human-readable diff output; when they match it is the line 'No differences — local and CI fingerprints match.' (empty only when no baseline was found)."
     value: ${{ steps.diff.outputs.diff }}
 
 runs:
   using: composite
   steps:
     - name: Set up Go
-      uses: actions/setup-go@v5
+      uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff # v5
       with:
-        go-version: '1.23'
+        go-version: '1.26.11'  # go.mod requires 1.23+; build with the govulncheck-clean toolchain
 
     - name: Build localci
       shell: bash
+      env:
+        ACTION_PATH: ${{ github.action_path }}
+        RUNNER_TEMP: ${{ runner.temp }}
       run: |
-        cd "${{ github.action_path }}"
-        go build -o "${{ runner.temp }}/localci" .
+        cd "$ACTION_PATH"
+        go build -o "$RUNNER_TEMP/localci" .
 
     - name: Capture CI fingerprint
       shell: bash
+      env:
+        RUNNER_TEMP: ${{ runner.temp }}
       run: |
-        "${{ runner.temp }}/localci" capture -o ci.json
+        "$RUNNER_TEMP/localci" capture -o ci.json
 
     - id: diff
       name: Compare with local fingerprint
       shell: bash
+      env:
+        RUNNER_TEMP: ${{ runner.temp }}
+        INPUT_LOCAL_FINGERPRINT: ${{ inputs.local-fingerprint }}
+        INPUT_BASELINE_DIR: ${{ inputs.baseline-dir }}
+        INPUT_WORKFLOWS_DIR: ${{ inputs.workflows-dir }}
       run: |
-        LOCALCI="${{ runner.temp }}/localci"
-        BASELINE="${{ inputs.local-fingerprint }}"
-        BASELINE_DIR="${{ inputs.baseline-dir }}"
+        LOCALCI="$RUNNER_TEMP/localci"
+        BASELINE="$INPUT_LOCAL_FINGERPRINT"
+        BASELINE_DIR="$INPUT_BASELINE_DIR"
         DIFF_ARGS=()
-        if [ -n "${{ inputs.workflows-dir }}" ] && [ -d "${{ inputs.workflows-dir }}" ]; then
-          DIFF_ARGS+=(--workflows "${{ inputs.workflows-dir }}")
+        if [ -n "$INPUT_WORKFLOWS_DIR" ] && [ -d "$INPUT_WORKFLOWS_DIR" ]; then
+          DIFF_ARGS+=(--workflows "$INPUT_WORKFLOWS_DIR")
         fi
         set +e
         if [ -n "$BASELINE_DIR" ]; then
@@ -119,21 +138,37 @@ runs:
           DIFF_EXIT=$?
         fi
         set -e
+        # Sanitise the diff before it reaches the job log, the
+        # step outputs, or the PR comment. Diff text is influenced
+        # by repo-committed fingerprints (env names, lockfile
+        # package names, workflow service images), so:
+        #  - lines starting with "::" are prefixed with a space so
+        #    the runner cannot interpret them as workflow commands
+        #    (::error::, ::set-output, ::add-mask, ...);
+        #  - backtick runs of 4+ are collapsed to 3 so content
+        #    cannot break out of the 4-backtick markdown fence.
+        sed 's/^::/ ::/' localci-diff.txt | sed -E 's/`{4,}/```/g' > localci-diff-sanitized.txt
         # Print the diff to the job log too — the fail step says
         # "see the diff above", and until now there was nothing
         # above (the diff only lived in the artifact).
-        cat localci-diff.txt
+        cat localci-diff-sanitized.txt
+        # Random heredoc delimiter: diff content can never forge
+        # the terminator and smuggle extra outputs.
+        DELIM="LOCALCI_DIFF_EOF_$(cat /proc/sys/kernel/random/uuid 2>/dev/null || echo "${RANDOM}${RANDOM}$$")"
+        while grep -qx "$DELIM" localci-diff-sanitized.txt; do
+          DELIM="LOCALCI_DIFF_EOF_${RANDOM}${RANDOM}$$"
+        done
         {
-          echo "diff<<LOCALCI_DIFF_EOF"
-          cat localci-diff.txt
-          echo "LOCALCI_DIFF_EOF"
+          echo "diff<<$DELIM"
+          cat localci-diff-sanitized.txt
+          echo "$DELIM"
         } >> "$GITHUB_OUTPUT"
         {
           echo '# LocalCI — local vs CI'
           echo ''
-          echo '```'
-          cat localci-diff.txt
-          echo '```'
+          echo '````'
+          cat localci-diff-sanitized.txt
+          echo '````'
         } > localci-diff.md
         if [ "$DIFF_EXIT" -eq 1 ]; then
           echo "has-differences=true" >> "$GITHUB_OUTPUT"
@@ -141,8 +176,8 @@ runs:
           echo "has-differences=false" >> "$GITHUB_OUTPUT"
         fi
 
-    - name: Upload fingerprints
-      uses: actions/upload-artifact@v4
+    - name: Upload CI fingerprint and diff
+      uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
       with:
         name: localci-fingerprints
         path: |
@@ -159,12 +194,13 @@ runs:
       # was ever posted on PR #2).
       env:
         GH_TOKEN: ${{ github.token }}
+        PR_NUMBER: ${{ github.event.pull_request.number }}
       run: |
         # The fallback keeps fork PRs green (their token is read-only
         # and cannot comment), but the failure must be visible: the
         # plain echo used to hide it, and two dogfood runs silently
         # posted nothing. A warning annotation shows up in the run UI.
-        gh pr comment "${{ github.event.pull_request.number }}" --body-file localci-diff.md || echo "::warning::Could not post PR comment (forks and permissions can block this); the diff is in the job log and artifacts."
+        gh pr comment "$PR_NUMBER" --body-file localci-diff.md || echo "::warning::Could not post PR comment (forks and permissions can block this); the diff is in the job log and artifacts."
 
     - name: Fail on differences
       if: steps.diff.outputs.has-differences == 'true' && inputs.fail-on-diff == 'true'

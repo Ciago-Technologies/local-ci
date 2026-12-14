@@ -1,0 +1,13 @@
+diff --git a/users.go b/users.go
+new file mode 100644
+--- /dev/null
++++ b/users.go
+@@ -0,0 +1,8 @@
++package users
++
++type User struct{ Name string }
++
++func FirstName(users map[string]*User, id string) string {
++	u := users[id]
++	return u.Name
++}

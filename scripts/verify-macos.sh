@@ -11,14 +11,17 @@
 # into the macOS good-first-issue, or fix it if it is small.
 set -euo pipefail
 cd "$(dirname "$0")/.."
-go build -o /tmp/localci .
+# Private temp dir (mktemp) instead of predictable /tmp paths.
+TMP="$(mktemp -d)"
+trap 'rm -rf "$TMP"' EXIT
+go build -o "$TMP/localci" .
 echo "== capture =="
-/tmp/localci capture -o /tmp/localci-macos.json
-cat /tmp/localci-macos.json
+"$TMP/localci" capture -o "$TMP/localci-macos.json"
+cat "$TMP/localci-macos.json"
 echo "== checks =="
-python3 - <<'PY'
-import json, sys
-with open("/tmp/localci-macos.json") as f:
+LOCALCI_MACOS_JSON="$TMP/localci-macos.json" python3 - <<'PY'
+import json, os, sys
+with open(os.environ["LOCALCI_MACOS_JSON"]) as f:
     fp = json.load(f)
 checks = [
     ("os == darwin", fp.get("os") == "darwin"),

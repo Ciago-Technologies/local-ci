@@ -1,0 +1,15 @@
+{
+ "findings": [
+  {
+   "file": "conv.go",
+   "line": 4,
+   "severity": "warning",
+   "confidence": 0.85,
+   "category": "nil-deref",
+   "title": "Unchecked type assertion panics on non-string",
+   "evidence": "s := v.(string)",
+   "suggestion": "s, _ := v.(string)"
+  }
+ ],
+ "verdicts": {}
+}

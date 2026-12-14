@@ -1,0 +1,28 @@
+{
+ "findings": [
+  {
+   "file": "mathx.go",
+   "line": 4,
+   "severity": "warning",
+   "confidence": 0.7,
+   "category": "logic",
+   "title": "Possible overflow",
+   "evidence": "return a - b"
+  },
+  {
+   "file": "mathx.go",
+   "line": 9,
+   "severity": "warning",
+   "confidence": 0.6,
+   "category": "logic",
+   "title": "Clamp returns wrong bound",
+   "evidence": "return lo"
+  }
+ ],
+ "verdicts": {
+  "logic": {
+   "verdict": "rejected",
+   "reason": "clamp logic is correct"
+  }
+ }
+}

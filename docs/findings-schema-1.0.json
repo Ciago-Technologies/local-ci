@@ -1,0 +1,318 @@
+{
+  "$defs": {
+    "checkResult": {
+      "properties": {
+        "detail": {
+          "type": "string"
+        },
+        "name": {
+          "enum": [
+            "title",
+            "description",
+            "changelog",
+            "todo",
+            "tests",
+            "binary"
+          ],
+          "type": "string"
+        },
+        "required": {
+          "type": "boolean"
+        },
+        "status": {
+          "enum": [
+            "pass",
+            "fail",
+            "skip"
+          ],
+          "type": "string"
+        }
+      },
+      "required": [
+        "name",
+        "status"
+      ],
+      "type": "object"
+    },
+    "fileSummary": {
+      "properties": {
+        "added": {
+          "minimum": 0,
+          "type": "integer"
+        },
+        "findings": {
+          "minimum": 0,
+          "type": "integer"
+        },
+        "path": {
+          "type": "string"
+        },
+        "removed": {
+          "minimum": 0,
+          "type": "integer"
+        },
+        "risk": {
+          "enum": [
+            "high"
+          ],
+          "type": "string"
+        },
+        "summary": {
+          "type": "string"
+        },
+        "symbols": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "untracked": {
+          "type": "boolean",
+          "description": "True when the file was untracked (not yet added to git) and pulled into a working-tree review. Additive in schema 1.0."
+        }
+      },
+      "required": [
+        "path",
+        "added",
+        "removed",
+        "findings",
+        "summary"
+      ],
+      "type": "object"
+    },
+    "finding": {
+      "properties": {
+        "category": {
+          "enum": [
+            "hardcoded-secret",
+            "sql-injection",
+            "xss",
+            "nil-deref",
+            "ignored-error",
+            "race",
+            "logic",
+            "resource-leak",
+            "api-misuse",
+            "cross-file",
+            "parse-error",
+            "security-removal",
+            "other"
+          ],
+          "type": "string"
+        },
+        "confidence": {
+          "maximum": 1,
+          "minimum": 0,
+          "type": "number"
+        },
+        "context_only": {
+          "description": "Anchored outside the diff; must not be posted as an inline PR/MR comment.",
+          "type": "boolean"
+        },
+        "end_line": {
+          "minimum": 1,
+          "type": "integer"
+        },
+        "evidence": {
+          "description": "Cited code, secret-redacted at construction.",
+          "type": "string"
+        },
+        "file": {
+          "type": "string"
+        },
+        "fix_note": {
+          "type": "string"
+        },
+        "fix_verified": {
+          "type": "boolean"
+        },
+        "id": {
+          "description": "Stable ID: first 12 hex of sha256(file|category|normalised-evidence|symbol). Line excluded by design.",
+          "pattern": "^[0-9a-f]{12}$",
+          "type": "string"
+        },
+        "line": {
+          "minimum": 1,
+          "type": "integer"
+        },
+        "missing_fact": {
+          "type": "string"
+        },
+        "severity": {
+          "enum": [
+            "critical",
+            "warning",
+            "info"
+          ],
+          "type": "string"
+        },
+        "source": {
+          "pattern": "^(rule:.+|linter:.+|model)$",
+          "type": "string"
+        },
+        "state": {
+          "enum": [
+            "confirmed",
+            "needs_validation",
+            "rejected"
+          ],
+          "type": "string"
+        },
+        "suggestion": {
+          "type": "string"
+        },
+        "suggestion_ready": {
+          "type": "boolean"
+        },
+        "symbol": {
+          "type": "string"
+        },
+        "title": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "id",
+        "file",
+        "line",
+        "severity",
+        "confidence",
+        "category",
+        "title",
+        "evidence",
+        "source",
+        "state"
+      ],
+      "type": "object"
+    }
+  },
+  "$id": "https://ciagotech.com/localci/schemas/findings/1.0",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "description": "Repo A-owned findings contract. Additive changes are MINOR; removing/renaming/re-typing is MAJOR (CCR required). Consumers must ignore unknown fields. The platform must never upgrade severity or state, and must never auto-approve on model output alone.",
+  "properties": {
+    "attention": {
+      "items": {
+        "type": "string"
+      },
+      "type": "array"
+    },
+    "change_summary": {
+      "items": {
+        "$ref": "#/$defs/fileSummary"
+      },
+      "type": "array"
+    },
+    "checks": {
+      "items": {
+        "$ref": "#/$defs/checkResult"
+      },
+      "type": "array"
+    },
+    "context_snippets": {
+      "minimum": 0,
+      "type": "integer"
+    },
+    "context_used": {
+      "type": "boolean"
+    },
+    "diagram": {
+      "type": "string"
+    },
+    "discarded_bad_evidence": {
+      "minimum": 0,
+      "type": "integer"
+    },
+    "effort_minutes": {
+      "minimum": 0,
+      "type": "integer"
+    },
+    "escalation_hint": {
+      "items": {
+        "type": "string"
+      },
+      "type": "array"
+    },
+    "files_reviewed": {
+      "minimum": 0,
+      "type": "integer"
+    },
+    "files_skipped": {
+      "items": {
+        "type": "string"
+      },
+      "type": "array"
+    },
+    "findings": {
+      "items": {
+        "$ref": "#/$defs/finding"
+      },
+      "type": "array"
+    },
+    "head_sha": {
+      "type": "string"
+    },
+    "model_unavailable": {
+      "type": "boolean"
+    },
+    "rejected_by_verifier": {
+      "minimum": 0,
+      "type": "integer"
+    },
+    "resolved_findings": {
+      "items": {
+        "$ref": "#/$defs/finding"
+      },
+      "type": "array"
+    },
+    "review_state": {
+      "enum": [
+        "COMMENT",
+        "REQUEST_CHANGES",
+        "APPROVE"
+      ],
+      "type": "string"
+    },
+    "schema_version": {
+      "const": "1.0",
+      "description": "Schema version. Emitted by localci review --json and last-review.json since v0.13.0; absent in pre-1.0 emissions (treat absence as this shape, pre-release).",
+      "type": "string"
+    },
+    "skipped_long_lines": {
+      "minimum": 0,
+      "type": "integer"
+    },
+    "summary": {
+      "type": "string"
+    },
+    "suppressed_by_learnings": {
+      "minimum": 0,
+      "type": "integer"
+    },
+    "tier": {
+      "enum": [
+        "trivial",
+        "lite",
+        "full"
+      ],
+      "type": "string"
+    },
+    "total_added": {
+      "minimum": 0,
+      "type": "integer"
+    },
+    "total_removed": {
+      "minimum": 0,
+      "type": "integer"
+    }
+  },
+  "required": [
+    "findings",
+    "suppressed_by_learnings",
+    "discarded_bad_evidence",
+    "rejected_by_verifier",
+    "tier",
+    "files_reviewed"
+  ],
+  "title": "LocalCI review result (findings schema v1.0)",
+  "type": "object"
+}

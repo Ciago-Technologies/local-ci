@@ -1,0 +1,1 @@
+{"findings":[{"category":"logic","confidence":0.95,"evidence":"return total / count","file":"pricing.go","line":4,"severity":"critical","suggestion":"if count == 0 { return 0 }\nreturn total / count","title":"division-by-zero vulnerability introduced"}],"verdicts":{}}

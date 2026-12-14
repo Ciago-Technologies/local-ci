@@ -1,0 +1,7 @@
+[
+ {
+  "file": "server.rs",
+  "line": 4,
+  "category": "resource-leak"
+ }
+]

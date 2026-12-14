@@ -1,13 +1,16 @@
 package fingerprint
 
 import (
+	"context"
 	"crypto/sha256"
 	"encoding/hex"
+	"fmt"
 	"io"
 	"io/fs"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"runtime"
 	"sort"
 	"strconv"
@@ -61,13 +64,22 @@ func CaptureWithOptions(dir string, opts CaptureOptions) (*Fingerprint, error) {
 	if err != nil {
 		return nil, err
 	}
+	info, err := os.Stat(abs)
+	if err != nil {
+		return nil, fmt.Errorf("cannot fingerprint %s: %w", dir, err)
+	}
+	if !info.IsDir() {
+		return nil, fmt.Errorf("cannot fingerprint %s: not a directory", dir)
+	}
 
 	le, execs, syms := gitFacts(abs)
 	fp := &Fingerprint{
+		FormatVersion:    CurrentFormatVersion,
+		Present:          allPresent(),
 		CapturedAt:       time.Now().UTC(),
 		OS:               runtime.GOOS,
 		Arch:             runtime.GOARCH,
-		Timezone:         time.Now().Location().String(),
+		Timezone:         resolveTimezone(),
 		Locale:           locale(),
 		Runtimes:         runtimes(),
 		EnvNames:         envNames(),
@@ -119,6 +131,116 @@ func runnerImage() string {
 	return imageOS
 }
 
+// resolveTimezone determines the real local zone name, never
+// "Local" (Go's placeholder when it cannot name the zone —
+// replaying TZ=Local would silently mean "whatever the
+// container defaults to", a different environment). Resolution
+// order: the TZ environment variable, the /etc/localtime
+// symlink target, /etc/timezone, Go's named local zone, and
+// finally a fixed UTC-offset name derived from the current
+// offset (e.g. "UTC+05:30").
+func resolveTimezone() string {
+	if tz := strings.TrimSpace(os.Getenv("TZ")); tz != "" {
+		tz = strings.TrimPrefix(tz, ":")
+		if tz != "" && tz != "Local" {
+			if _, err := time.LoadLocation(tz); err == nil {
+				return tz
+			}
+			if isUTCOffsetName(tz) {
+				return tz
+			}
+		}
+	}
+	if link, err := os.Readlink("/etc/localtime"); err == nil {
+		if zone := zoneFromZoneinfoPath(link); zone != "" {
+			if _, err := time.LoadLocation(zone); err == nil {
+				return zone
+			}
+		}
+	}
+	if data, err := os.ReadFile("/etc/timezone"); err == nil {
+		zone := strings.TrimSpace(string(data))
+		if zone != "" {
+			if _, err := time.LoadLocation(zone); err == nil {
+				return zone
+			}
+		}
+	}
+	if name := time.Now().Location().String(); name != "" && name != "Local" {
+		return name
+	}
+	_, offset := time.Now().Zone()
+	return formatUTCOffset(offset)
+}
+
+// zoneFromZoneinfoPath extracts the zone name from a zoneinfo
+// path such as "/usr/share/zoneinfo/Asia/Kolkata" (the usual
+// /etc/localtime symlink target). Empty when the path does not
+// look like a zoneinfo path.
+func zoneFromZoneinfoPath(p string) string {
+	p = filepath.ToSlash(p)
+	const marker = "/zoneinfo/"
+	i := strings.LastIndex(p, marker)
+	if i < 0 {
+		return ""
+	}
+	zone := p[i+len(marker):]
+	if zone == "" || strings.Contains(zone, "..") {
+		return ""
+	}
+	return zone
+}
+
+// isUTCOffsetName reports whether s is a fixed-offset zone name
+// such as "UTC+05:30" or "GMT-4".
+func isUTCOffsetName(s string) bool {
+	for _, prefix := range []string{"UTC", "GMT"} {
+		if !strings.HasPrefix(s, prefix) {
+			continue
+		}
+		rest := s[len(prefix):]
+		if rest == "" {
+			return true
+		}
+		if rest[0] != '+' && rest[0] != '-' {
+			return false
+		}
+		digits := strings.Replace(rest[1:], ":", "", 1)
+		if digits == "" {
+			return false
+		}
+		for _, r := range digits {
+			if r < '0' || r > '9' {
+				return false
+			}
+		}
+		return true
+	}
+	return false
+}
+
+// formatUTCOffset renders a zone offset in seconds as a fixed
+// zone name: 19800 -> "UTC+05:30", 0 -> "UTC".
+func formatUTCOffset(offsetSec int) string {
+	if offsetSec == 0 {
+		return "UTC"
+	}
+	sign := "+"
+	abs := offsetSec
+	if abs < 0 {
+		sign = "-"
+		abs = -abs
+	}
+	return "UTC" + sign + pad2(abs/3600) + ":" + pad2((abs%3600)/60)
+}
+
+func pad2(n int) string {
+	if n < 10 {
+		return "0" + strconv.Itoa(n)
+	}
+	return strconv.Itoa(n)
+}
+
 func locale() string {
 	for _, k := range []string{"LANG", "LC_ALL", "LC_CTYPE"} {
 		if v := os.Getenv(k); v != "" {
@@ -130,9 +252,15 @@ func locale() string {
 
 func runtimes() map[string]string {
 	out := map[string]string{}
-	// Go is always known: this binary's own toolchain version.
-	if v := runtime.Version(); v != "" {
-		out["go"] = strings.TrimPrefix(v, "go")
+	// Go comes from the `go` binary on PATH, never from this
+	// binary's own toolchain: the fingerprint describes the
+	// environment a job runs in, and localci may be built with
+	// a different Go than the one on PATH. Absent on PATH, go
+	// is omitted.
+	if v := commandVersion("go", "version"); v != "" {
+		if ver := parseGoVersion(v); ver != "" {
+			out["go"] = ver
+		}
 	}
 	if v := commandVersion("node", "--version"); v != "" {
 		out["node"] = strings.TrimPrefix(v, "v")
@@ -157,8 +285,8 @@ func runtimes() map[string]string {
 	}
 	// ruby --version prints "ruby 3.3.0p0 (.....) ...".
 	if v := commandVersion("ruby", "--version"); v != "" {
-		if ver := versionWord(v, "ruby"); ver != "" {
-			out["ruby"] = strings.TrimSuffix(ver, "p0")
+		if ver := parseRubyVersion(v); ver != "" {
+			out["ruby"] = ver
 		}
 	}
 	// dotnet --version prints "8.0.100".
@@ -184,7 +312,7 @@ func runtimes() map[string]string {
 func tools() map[string]string {
 	out := map[string]string{}
 	if v := commandVersion("git", "--version"); v != "" {
-		if ver := versionWord(v, "git"); ver != "" {
+		if ver := parseGitVersion(v); ver != "" {
 			out["git"] = ver
 		}
 	}
@@ -201,7 +329,7 @@ func tools() map[string]string {
 		}
 	}
 	if v := commandVersion("gcc", "--version"); v != "" {
-		if ver := versionWord(v, "gcc"); ver != "" {
+		if ver := parseGCCVersion(v); ver != "" {
 			out["gcc"] = ver
 		}
 	}
@@ -225,6 +353,42 @@ func versionWord(s, prefix string) string {
 	return ""
 }
 
+// parseGoVersion parses `go version` output:
+// "go version go1.23.0 linux/amd64" -> "1.23.0".
+func parseGoVersion(s string) string {
+	ver := versionWord(s, "version")
+	ver = strings.TrimPrefix(ver, "go")
+	return strings.TrimSpace(ver)
+}
+
+// parseGitVersion parses `git --version` output:
+// "git version 2.43.0" -> "2.43.0" (the word after "version").
+func parseGitVersion(s string) string {
+	return versionWord(s, "version")
+}
+
+var gccVersionRe = regexp.MustCompile(`\d+\.\d+\.\d+`)
+
+// parseGCCVersion parses `gcc --version` output: the last
+// x.y.z in the line ("gcc (Ubuntu 13.2.0-23ubuntu4) 13.2.0"
+// -> "13.2.0").
+func parseGCCVersion(s string) string {
+	matches := gccVersionRe.FindAllString(s, -1)
+	if len(matches) == 0 {
+		return ""
+	}
+	return matches[len(matches)-1]
+}
+
+var rubyPatchRe = regexp.MustCompile(`p\d+$`)
+
+// parseRubyVersion parses `ruby --version` output:
+// "ruby 3.3.0p53 (...)" -> "3.3.0" (patchlevel stripped).
+func parseRubyVersion(s string) string {
+	ver := versionWord(s, "ruby")
+	return rubyPatchRe.ReplaceAllString(ver, "")
+}
+
 // quotedVersion returns the first double-quoted string in s, e.g.
 // quotedVersion(`openjdk version "17.0.9" 2024-01-16`) == "17.0.9".
 func quotedVersion(s string) string {
@@ -240,26 +404,105 @@ func quotedVersion(s string) string {
 	return rest[:end]
 }
 
-// commandVersion runs name with args and returns the first line of
-// combined output (stdout + stderr), trimmed. Several runtimes
-// report their version on stderr (java, old python), so stdout
-// alone is not enough. Empty string when the command is missing
-// or fails — a missing runtime is not an error.
+// scrubbedEnv builds the minimal environment for capture probes
+// and git calls: PATH/HOME/TMPDIR only (plus Windows system
+// necessities). Version probes run arbitrary PATH binaries, so
+// they must never inherit CI tokens or API keys.
+func scrubbedEnv(extra ...string) []string {
+	env := []string{}
+	add := func(key, val string) {
+		if val != "" {
+			env = append(env, key+"="+val)
+		}
+	}
+	add("PATH", os.Getenv("PATH"))
+	home := os.Getenv("HOME")
+	if home == "" {
+		if h, err := os.UserHomeDir(); err == nil {
+			home = h
+		}
+	}
+	add("HOME", home)
+	tmp := os.Getenv("TMPDIR")
+	if tmp == "" {
+		tmp = os.TempDir()
+	}
+	add("TMPDIR", tmp)
+	if runtime.GOOS == "windows" {
+		add("SYSTEMROOT", os.Getenv("SYSTEMROOT"))
+		add("WINDIR", os.Getenv("WINDIR"))
+		add("PATHEXT", os.Getenv("PATHEXT"))
+		add("USERPROFILE", os.Getenv("USERPROFILE"))
+	}
+	return append(env, extra...)
+}
+
+// gitRun runs git with repo-config neutralisers, a scrubbed env
+// and a 30s timeout.
+func gitRun(dir string, args ...string) ([]byte, error) {
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+	full := append([]string{"-C", dir,
+		"-c", "core.fsmonitor=", "-c", "core.pager=cat",
+		"-c", "core.quotepath=false",
+		"-c", "credential.helper="}, args...)
+	cmd := exec.CommandContext(ctx, "git", full...)
+	cmd.Env = scrubbedEnv("GIT_TERMINAL_PROMPT=0")
+	cmd.WaitDelay = 2 * time.Second
+	return cmd.Output()
+}
+
+var versionTokenRe = regexp.MustCompile(`\bv?\d+\.\d+(?:\.\d+)?\b`)
+
+// pickVersionLine chooses the line to parse a version from:
+// the first of the first three lines containing a
+// version-looking token (some tools print a banner first).
+// When no line looks like a version, a successful command
+// falls back to its first non-empty line (sw_vers, sysctl);
+// a failed command with no version-looking output yields "".
+func pickVersionLine(out string, runErr error) string {
+	lines := strings.Split(out, "\n")
+	limit := len(lines)
+	if limit > 3 {
+		limit = 3
+	}
+	for i := 0; i < limit; i++ {
+		if line := strings.TrimSpace(lines[i]); versionTokenRe.MatchString(line) {
+			return line
+		}
+	}
+	if runErr != nil {
+		return ""
+	}
+	for _, l := range lines {
+		if line := strings.TrimSpace(l); line != "" {
+			return line
+		}
+	}
+	return ""
+}
+
+// commandVersion runs name with args and returns the
+// version-bearing line of combined output (stdout + stderr),
+// trimmed. Several runtimes report their version on stderr
+// (java, old python), so stdout alone is not enough. A
+// command that exits non-zero but prints a version is still
+// recorded (some tools do exactly that). Empty string when
+// the command is missing or prints nothing version-like — a
+// missing runtime is not an error. Probes run with a scrubbed
+// env and a 5s timeout.
 func commandVersion(name string, args ...string) string {
 	path, err := exec.LookPath(name)
 	if err != nil {
 		return ""
 	}
-	cmd := exec.Command(path, args...)
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	cmd := exec.CommandContext(ctx, path, args...)
+	cmd.Env = scrubbedEnv()
+	cmd.WaitDelay = time.Second
 	out, err := cmd.CombinedOutput()
-	if err != nil {
-		return ""
-	}
-	line := strings.TrimSpace(string(out))
-	if i := strings.IndexByte(line, '\n'); i >= 0 {
-		line = line[:i]
-	}
-	return strings.TrimSpace(line)
+	return pickVersionLine(string(out), err)
 }
 
 // osRelease returns the OS distribution release, e.g. "ubuntu 24.04".
@@ -321,58 +564,140 @@ func servicesFromWorkflows(root string) map[string]string {
 }
 
 // DockerfileBase returns the base image from dir's Dockerfile
-// (the first FROM line), e.g. "node:20-alpine". Empty when there
-// is no Dockerfile. Used by `localci run` for image selection.
+// (the last FROM line — the final stage is the image that
+// ships), e.g. "node:20-alpine". Empty when there is no
+// Dockerfile. Used by `localci run` for image selection.
 func DockerfileBase(dir string) string {
-	abs, err := filepath.Abs(dir)
-	if err != nil {
-		return ""
-	}
-	return dockerfileBase(abs)
+	img, _ := DockerfileBaseWithNote(dir)
+	return img
 }
 
-// dockerfileBase returns the base image from the repo's Dockerfile
-// (the first FROM line), e.g. "node:20-alpine". Empty when there
-// is no Dockerfile.
-func dockerfileBase(root string) string {
-	data, err := os.ReadFile(filepath.Join(root, "Dockerfile"))
+// DockerfileBaseWithNote is DockerfileBase plus a note when a
+// FROM line was skipped because its ${ARG} had no declared
+// default, so callers can tell the user why no image (or an
+// earlier stage's image) was picked.
+func DockerfileBaseWithNote(dir string) (string, string) {
+	abs, err := filepath.Abs(dir)
 	if err != nil {
-		return ""
+		return "", ""
 	}
-	for _, line := range strings.Split(string(data), "\n") {
-		line = strings.TrimSpace(line)
-		if !strings.HasPrefix(strings.ToUpper(line), "FROM ") {
+	return dockerfileBaseWithNote(abs)
+}
+
+func dockerfileBase(root string) string {
+	img, _ := dockerfileBaseWithNote(root)
+	return img
+}
+
+// dockerfileBaseWithNote parses Dockerfile (or lowercase
+// dockerfile): whitespace-split FROM lines (tabs included),
+// the last resolvable FROM wins, ${ARG} references resolve
+// from ARG defaults declared in the file, and a FROM whose
+// ARG has no default is skipped with a note.
+func dockerfileBaseWithNote(root string) (string, string) {
+	var data []byte
+	for _, name := range []string{"Dockerfile", "dockerfile"} {
+		dfPath := filepath.Join(root, name)
+		info, err := os.Lstat(dfPath)
+		if err != nil || !info.Mode().IsRegular() {
 			continue
 		}
-		rest := strings.TrimSpace(line[len("FROM "):])
-		fields := strings.Fields(rest)
-		if len(fields) == 0 {
-			return ""
+		fh, err := os.Open(dfPath)
+		if err != nil {
+			continue
 		}
-		img := fields[0]
-		// FROM [--platform=...] image [AS name]
-		if strings.HasPrefix(img, "--platform=") && len(fields) > 1 {
-			img = fields[1]
+		data, err = io.ReadAll(io.LimitReader(fh, 1<<20))
+		_ = fh.Close()
+		if err != nil {
+			return "", ""
 		}
-		return img
+		break
 	}
-	return ""
+	if data == nil {
+		return "", ""
+	}
+	args := map[string]string{}
+	base := ""
+	note := ""
+	for _, line := range strings.Split(string(data), "\n") {
+		fields := strings.Fields(line)
+		if len(fields) == 0 {
+			continue
+		}
+		switch strings.ToUpper(fields[0]) {
+		case "ARG":
+			for _, f := range fields[1:] {
+				if k, v, ok := strings.Cut(f, "="); ok {
+					args[k] = v
+				}
+			}
+		case "FROM":
+			img := ""
+			for _, f := range fields[1:] {
+				if strings.HasPrefix(f, "--") {
+					continue // --platform=... and friends
+				}
+				img = f
+				break
+			}
+			if img == "" {
+				continue
+			}
+			resolved, unresolved := substituteDockerArgs(img, args)
+			if unresolved != "" {
+				note = fmt.Sprintf("Dockerfile FROM %s skipped: build arg %s has no declared default", img, unresolved)
+				continue
+			}
+			base = resolved // last FROM wins
+		}
+	}
+	return base, note
+}
+
+var dockerArgRe = regexp.MustCompile(`\$\{([A-Za-z_][A-Za-z0-9_]*)(?:(?::-|-)([^}]*))?\}|\$([A-Za-z_][A-Za-z0-9_]*)`)
+
+// substituteDockerArgs expands $ARG / ${ARG} / ${ARG:-default}
+// in a FROM image using declared ARG defaults. It returns the
+// unresolved arg name when one has no value.
+func substituteDockerArgs(img string, args map[string]string) (string, string) {
+	unresolved := ""
+	out := dockerArgRe.ReplaceAllStringFunc(img, func(m string) string {
+		sub := dockerArgRe.FindStringSubmatch(m)
+		name := sub[1]
+		if name == "" {
+			name = sub[3]
+		}
+		if v, ok := args[name]; ok {
+			return v
+		}
+		if sub[2] != "" {
+			return sub[2]
+		}
+		unresolved = name
+		return m
+	})
+	if unresolved != "" {
+		return "", unresolved
+	}
+	return out, ""
 }
 
 // gitFacts samples tracked files for line endings and counts
 // executable files and symlinks. It returns ("", 0, 0) when the
 // directory is not a git checkout or git is unavailable.
 func gitFacts(dir string) (lineEndings string, execFiles, symlinks int) {
-	git, err := exec.LookPath("git")
-	if err != nil {
+	if _, err := exec.LookPath("git"); err != nil {
 		return "", 0, 0
 	}
-	out, err := exec.Command(git, "-C", dir, "ls-files", "-s").Output()
+	// -z: NUL-terminated entries with unquoted paths, so
+	// unicode (and newline-bearing) filenames survive intact.
+	out, err := gitRun(dir, "ls-files", "-s", "-z")
 	if err != nil {
 		return "", 0, 0
 	}
 	var files []string
-	for _, line := range strings.Split(string(out), "\n") {
+	seenPaths := map[string]bool{}
+	for _, line := range strings.Split(string(out), "\x00") {
 		// Format: "<mode> <sha> <stage>\t<path>"
 		tab := strings.IndexByte(line, '\t')
 		if tab < 0 {
@@ -382,13 +707,21 @@ func gitFacts(dir string) (lineEndings string, execFiles, symlinks int) {
 		if len(mode) == 0 {
 			continue
 		}
+		path := line[tab+1:]
+		// Unmerged files appear once per stage; count each
+		// path once.
+		if seenPaths[path] {
+			continue
+		}
+		seenPaths[path] = true
 		switch mode[0] {
 		case "120000":
 			symlinks++
+			continue // count symlinks, never sample through them
 		case "100755":
 			execFiles++
 		}
-		files = append(files, line[tab+1:])
+		files = append(files, path)
 	}
 	if len(files) == 0 {
 		return "", execFiles, symlinks
@@ -407,17 +740,25 @@ func gitFacts(dir string) (lineEndings string, execFiles, symlinks int) {
 			".zip", ".gz", ".tar", ".xz", ".woff", ".woff2", ".ttf", ".otf", ".mp3", ".mp4":
 			continue
 		}
-		data, err := os.ReadFile(filepath.Join(dir, f))
+		// Bounded sample: regular files only, first 8 KiB.
+		full := filepath.Join(dir, f)
+		info, err := os.Lstat(full)
+		if err != nil || !info.Mode().IsRegular() {
+			continue
+		}
+		fh, err := os.Open(full)
+		if err != nil {
+			continue
+		}
+		data, err := io.ReadAll(io.LimitReader(fh, 8192))
+		_ = fh.Close()
 		if err != nil || len(data) == 0 {
 			continue
 		}
-		checked++
-		if len(data) > 8192 {
-			data = data[:8192]
-		}
 		if strings.IndexByte(string(data), 0) >= 0 {
-			continue // binary content
+			continue // binary content: does not count toward the sample
 		}
+		checked++
 		if strings.Contains(string(data), "\r\n") {
 			sawCRLF = true
 		}
@@ -469,6 +810,9 @@ func lockfiles(root string) map[string]string {
 		if !lockfileNames[d.Name()] {
 			return nil
 		}
+		if d.Type()&fs.ModeSymlink != 0 || !d.Type().IsRegular() {
+			return nil // never hash through a symlink
+		}
 		rel, err := filepath.Rel(root, path)
 		if err != nil {
 			return nil
@@ -481,6 +825,11 @@ func lockfiles(root string) map[string]string {
 	return out
 }
 
+// sha256File hashes a lockfile with CRLF normalised to LF:
+// every known lockfile is text, and a checkout with
+// core.autocrlf must not hash differently from an LF checkout
+// of the same commit. Normalisation streams, holding a
+// trailing CR across chunk boundaries.
 func sha256File(path string) (string, error) {
 	f, err := os.Open(path)
 	if err != nil {
@@ -488,41 +837,86 @@ func sha256File(path string) (string, error) {
 	}
 	defer f.Close()
 	h := sha256.New()
-	if _, err := io.Copy(h, f); err != nil {
-		return "", err
+	buf := make([]byte, 32*1024)
+	pendingCR := false
+	write := func(b []byte) {
+		if len(b) > 0 {
+			_, _ = h.Write(b)
+		}
+	}
+	for {
+		n, rerr := f.Read(buf)
+		chunk := buf[:n]
+		out := make([]byte, 0, n+1)
+		for _, c := range chunk {
+			if pendingCR {
+				pendingCR = false
+				if c == '\n' {
+					out = append(out, '\n')
+					continue
+				}
+				out = append(out, '\r')
+			}
+			if c == '\r' {
+				pendingCR = true
+				continue
+			}
+			out = append(out, c)
+		}
+		write(out)
+		if rerr == io.EOF {
+			break
+		}
+		if rerr != nil {
+			return "", rerr
+		}
+	}
+	if pendingCR {
+		write([]byte{'\r'})
 	}
 	return hex.EncodeToString(h.Sum(nil)), nil
 }
 
 func gitCommit(dir string) string {
-	path, err := exec.LookPath("git")
-	if err != nil {
+	if _, err := exec.LookPath("git"); err != nil {
 		return ""
 	}
-	cmd := exec.Command(path, "-C", dir, "rev-parse", "HEAD")
-	out, err := cmd.Output()
+	out, err := gitRun(dir, "rev-parse", "HEAD")
 	if err != nil {
 		return ""
 	}
 	return strings.TrimSpace(string(out))
 }
 
-// caseSensitive reports whether dir's filesystem distinguishes case.
-// It creates a temp dir inside dir, writes "LocalCITest", and tries
-// to open the lower-case name. The temp dir is always removed.
-func caseSensitive(dir string) bool {
-	tmp, err := os.MkdirTemp(dir, ".localci-case-*")
+// caseSensitive reports whether dir's filesystem distinguishes
+// case. It creates a temp file directly in dir, renames it to
+// an upper-case name, and tries to stat the lower-case name.
+// Nil (unknown) when the probe cannot run — diff skips the
+// comparison rather than guessing. The temp file is always
+// removed.
+func caseSensitive(dir string) *bool {
+	tmp, err := os.CreateTemp(dir, ".localci-case-*")
 	if err != nil {
-		return true // assume the common case; don't fail the capture
+		return nil
 	}
-	defer os.RemoveAll(tmp)
-	upper := filepath.Join(tmp, "LocalCITest")
-	if err := os.WriteFile(upper, []byte("x"), 0o600); err != nil {
-		return true
+	tmpName := tmp.Name()
+	_ = tmp.Close()
+	upper := filepath.Join(dir, strings.ToUpper(filepath.Base(tmpName)))
+	if err := os.Rename(tmpName, upper); err != nil {
+		_ = os.Remove(tmpName)
+		return nil
 	}
-	lower := filepath.Join(tmp, "localcitest")
+	defer os.Remove(upper)
+	lower := filepath.Join(dir, strings.ToLower(filepath.Base(upper)))
 	_, err = os.Stat(lower)
-	return err != nil // if lower-case name is not found, fs is case-sensitive
+	switch {
+	case err == nil:
+		return BoolPtr(false) // lower-case name resolves: case-insensitive
+	case os.IsNotExist(err):
+		return BoolPtr(true)
+	default:
+		return nil
+	}
 }
 
 func totalMemoryMB() int64 {
@@ -559,11 +953,11 @@ func linuxMemoryMB() int64 {
 }
 
 func darwinMemoryMB() int64 {
-	out, err := exec.Command("sysctl", "-n", "hw.memsize").Output()
-	if err != nil {
+	out := commandVersion("sysctl", "-n", "hw.memsize")
+	if out == "" {
 		return 0
 	}
-	n, err := strconv.ParseInt(strings.TrimSpace(string(out)), 10, 64)
+	n, err := strconv.ParseInt(strings.TrimSpace(out), 10, 64)
 	if err != nil {
 		return 0
 	}

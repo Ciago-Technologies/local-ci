@@ -1,0 +1,7 @@
+[
+ {
+  "file": "conv.go",
+  "line": 4,
+  "category": "nil-deref"
+ }
+]

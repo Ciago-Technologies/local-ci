@@ -1,0 +1,15 @@
+diff --git a/page.go b/page.go
+new file mode 100644
+--- /dev/null
++++ b/page.go
+@@ -0,0 +1,10 @@
++package page
++
++func Page(items []string, page, size int) []string {
++	start := page * size
++	end := start + size
++	if end > len(items) {
++		end = len(items) - 1
++	}
++	return items[start:end]
++}

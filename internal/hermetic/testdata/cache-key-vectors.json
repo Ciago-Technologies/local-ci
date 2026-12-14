@@ -1,0 +1,889 @@
+{
+  "cache_key_vectors": [
+    {
+      "name": "base",
+      "fingerprint_hash": "b53598982cda3d7702816426204d4721e7499b9f1f2e7a627af4971952207158",
+      "job": "test",
+      "command": [
+        "go",
+        "test",
+        "./..."
+      ],
+      "script": false,
+      "image": "golang:1.23",
+      "inputs": {
+        "go.mod": "9675e5966bf37b6c5a2fdfd0f2d9a9c363851adcc00832233d20b99b5adb9e48",
+        "main.go": "55a60bb97151b2b4b680462447ce60ec34511b14fa10d77440c97b9777101566"
+      },
+      "env_assignments": [
+        "NODE_ENV=production",
+        "CI=true"
+      ],
+      "env_hashes": [
+        "CI=b5bea41b6c623f7c09f1bf24dcae58ebab3c0cdd90ad966bc43a45b44867e12b",
+        "NODE_ENV=ab8e18ef4ebebeddc0b3152ce9c9006e14fc05242e3fc9ce32246ea6a9543074"
+      ],
+      "services": [
+        "postgres:16",
+        "redis:7"
+      ],
+      "key_material_json": "{\"fingerprint_hash\":\"b53598982cda3d7702816426204d4721e7499b9f1f2e7a627af4971952207158\",\"job\":\"test\",\"command\":[\"go\",\"test\",\"./...\"],\"image\":\"golang:1.23\",\"inputs\":{\"go.mod\":\"9675e5966bf37b6c5a2fdfd0f2d9a9c363851adcc00832233d20b99b5adb9e48\",\"main.go\":\"55a60bb97151b2b4b680462447ce60ec34511b14fa10d77440c97b9777101566\"},\"env_hashes\":[\"CI=b5bea41b6c623f7c09f1bf24dcae58ebab3c0cdd90ad966bc43a45b44867e12b\",\"NODE_ENV=ab8e18ef4ebebeddc0b3152ce9c9006e14fc05242e3fc9ce32246ea6a9543074\"],\"services\":[\"postgres:16\",\"redis:7\"]}",
+      "cache_key": "266c6af9c0abbc68998bfadde27ea181c6f806161b8c6ebe94802491a1a82538",
+      "note": "Reference case."
+    },
+    {
+      "name": "base-repeat",
+      "fingerprint_hash": "b53598982cda3d7702816426204d4721e7499b9f1f2e7a627af4971952207158",
+      "job": "test",
+      "command": [
+        "go",
+        "test",
+        "./..."
+      ],
+      "script": false,
+      "image": "golang:1.23",
+      "inputs": {
+        "go.mod": "9675e5966bf37b6c5a2fdfd0f2d9a9c363851adcc00832233d20b99b5adb9e48",
+        "main.go": "55a60bb97151b2b4b680462447ce60ec34511b14fa10d77440c97b9777101566"
+      },
+      "env_assignments": [
+        "NODE_ENV=production",
+        "CI=true"
+      ],
+      "env_hashes": [
+        "CI=b5bea41b6c623f7c09f1bf24dcae58ebab3c0cdd90ad966bc43a45b44867e12b",
+        "NODE_ENV=ab8e18ef4ebebeddc0b3152ce9c9006e14fc05242e3fc9ce32246ea6a9543074"
+      ],
+      "services": [
+        "postgres:16",
+        "redis:7"
+      ],
+      "key_material_json": "{\"fingerprint_hash\":\"b53598982cda3d7702816426204d4721e7499b9f1f2e7a627af4971952207158\",\"job\":\"test\",\"command\":[\"go\",\"test\",\"./...\"],\"image\":\"golang:1.23\",\"inputs\":{\"go.mod\":\"9675e5966bf37b6c5a2fdfd0f2d9a9c363851adcc00832233d20b99b5adb9e48\",\"main.go\":\"55a60bb97151b2b4b680462447ce60ec34511b14fa10d77440c97b9777101566\"},\"env_hashes\":[\"CI=b5bea41b6c623f7c09f1bf24dcae58ebab3c0cdd90ad966bc43a45b44867e12b\",\"NODE_ENV=ab8e18ef4ebebeddc0b3152ce9c9006e14fc05242e3fc9ce32246ea6a9543074\"],\"services\":[\"postgres:16\",\"redis:7\"]}",
+      "cache_key": "266c6af9c0abbc68998bfadde27ea181c6f806161b8c6ebe94802491a1a82538",
+      "note": "Identical inputs to base. Key MUST equal base (determinism)."
+    },
+    {
+      "name": "job-changed",
+      "fingerprint_hash": "b53598982cda3d7702816426204d4721e7499b9f1f2e7a627af4971952207158",
+      "job": "build",
+      "command": [
+        "go",
+        "test",
+        "./..."
+      ],
+      "script": false,
+      "image": "golang:1.23",
+      "inputs": {
+        "go.mod": "9675e5966bf37b6c5a2fdfd0f2d9a9c363851adcc00832233d20b99b5adb9e48",
+        "main.go": "55a60bb97151b2b4b680462447ce60ec34511b14fa10d77440c97b9777101566"
+      },
+      "env_assignments": [
+        "NODE_ENV=production",
+        "CI=true"
+      ],
+      "env_hashes": [
+        "CI=b5bea41b6c623f7c09f1bf24dcae58ebab3c0cdd90ad966bc43a45b44867e12b",
+        "NODE_ENV=ab8e18ef4ebebeddc0b3152ce9c9006e14fc05242e3fc9ce32246ea6a9543074"
+      ],
+      "services": [
+        "postgres:16",
+        "redis:7"
+      ],
+      "key_material_json": "{\"fingerprint_hash\":\"b53598982cda3d7702816426204d4721e7499b9f1f2e7a627af4971952207158\",\"job\":\"build\",\"command\":[\"go\",\"test\",\"./...\"],\"image\":\"golang:1.23\",\"inputs\":{\"go.mod\":\"9675e5966bf37b6c5a2fdfd0f2d9a9c363851adcc00832233d20b99b5adb9e48\",\"main.go\":\"55a60bb97151b2b4b680462447ce60ec34511b14fa10d77440c97b9777101566\"},\"env_hashes\":[\"CI=b5bea41b6c623f7c09f1bf24dcae58ebab3c0cdd90ad966bc43a45b44867e12b\",\"NODE_ENV=ab8e18ef4ebebeddc0b3152ce9c9006e14fc05242e3fc9ce32246ea6a9543074\"],\"services\":[\"postgres:16\",\"redis:7\"]}",
+      "cache_key": "cf171dc77988f62b9e6741b7e8949c2d6688e005d44f931ebfe4b323ee26e822",
+      "note": "Only job differs."
+    },
+    {
+      "name": "command-changed",
+      "fingerprint_hash": "b53598982cda3d7702816426204d4721e7499b9f1f2e7a627af4971952207158",
+      "job": "test",
+      "command": [
+        "go",
+        "test",
+        "-race",
+        "./..."
+      ],
+      "script": false,
+      "image": "golang:1.23",
+      "inputs": {
+        "go.mod": "9675e5966bf37b6c5a2fdfd0f2d9a9c363851adcc00832233d20b99b5adb9e48",
+        "main.go": "55a60bb97151b2b4b680462447ce60ec34511b14fa10d77440c97b9777101566"
+      },
+      "env_assignments": [
+        "NODE_ENV=production",
+        "CI=true"
+      ],
+      "env_hashes": [
+        "CI=b5bea41b6c623f7c09f1bf24dcae58ebab3c0cdd90ad966bc43a45b44867e12b",
+        "NODE_ENV=ab8e18ef4ebebeddc0b3152ce9c9006e14fc05242e3fc9ce32246ea6a9543074"
+      ],
+      "services": [
+        "postgres:16",
+        "redis:7"
+      ],
+      "key_material_json": "{\"fingerprint_hash\":\"b53598982cda3d7702816426204d4721e7499b9f1f2e7a627af4971952207158\",\"job\":\"test\",\"command\":[\"go\",\"test\",\"-race\",\"./...\"],\"image\":\"golang:1.23\",\"inputs\":{\"go.mod\":\"9675e5966bf37b6c5a2fdfd0f2d9a9c363851adcc00832233d20b99b5adb9e48\",\"main.go\":\"55a60bb97151b2b4b680462447ce60ec34511b14fa10d77440c97b9777101566\"},\"env_hashes\":[\"CI=b5bea41b6c623f7c09f1bf24dcae58ebab3c0cdd90ad966bc43a45b44867e12b\",\"NODE_ENV=ab8e18ef4ebebeddc0b3152ce9c9006e14fc05242e3fc9ce32246ea6a9543074\"],\"services\":[\"postgres:16\",\"redis:7\"]}",
+      "cache_key": "824d2df4e2274b8c21599d5977f335fb9771a1ac3b953d13f3764ff2a9895473",
+      "note": "Only command differs (-race added)."
+    },
+    {
+      "name": "script-true",
+      "fingerprint_hash": "b53598982cda3d7702816426204d4721e7499b9f1f2e7a627af4971952207158",
+      "job": "test",
+      "command": [
+        "go",
+        "test",
+        "./..."
+      ],
+      "script": true,
+      "image": "golang:1.23",
+      "inputs": {
+        "go.mod": "9675e5966bf37b6c5a2fdfd0f2d9a9c363851adcc00832233d20b99b5adb9e48",
+        "main.go": "55a60bb97151b2b4b680462447ce60ec34511b14fa10d77440c97b9777101566"
+      },
+      "env_assignments": [
+        "NODE_ENV=production",
+        "CI=true"
+      ],
+      "env_hashes": [
+        "CI=b5bea41b6c623f7c09f1bf24dcae58ebab3c0cdd90ad966bc43a45b44867e12b",
+        "NODE_ENV=ab8e18ef4ebebeddc0b3152ce9c9006e14fc05242e3fc9ce32246ea6a9543074"
+      ],
+      "services": [
+        "postgres:16",
+        "redis:7"
+      ],
+      "key_material_json": "{\"fingerprint_hash\":\"b53598982cda3d7702816426204d4721e7499b9f1f2e7a627af4971952207158\",\"job\":\"test\",\"command\":[\"go\",\"test\",\"./...\"],\"script\":true,\"image\":\"golang:1.23\",\"inputs\":{\"go.mod\":\"9675e5966bf37b6c5a2fdfd0f2d9a9c363851adcc00832233d20b99b5adb9e48\",\"main.go\":\"55a60bb97151b2b4b680462447ce60ec34511b14fa10d77440c97b9777101566\"},\"env_hashes\":[\"CI=b5bea41b6c623f7c09f1bf24dcae58ebab3c0cdd90ad966bc43a45b44867e12b\",\"NODE_ENV=ab8e18ef4ebebeddc0b3152ce9c9006e14fc05242e3fc9ce32246ea6a9543074\"],\"services\":[\"postgres:16\",\"redis:7\"]}",
+      "cache_key": "c88d71ec60a7344c527095fee481c7ed8ec3811451879cbb7448f3fd0f6dca81",
+      "note": "Only the workflow-script flag differs (true). The flag Architecture 5.5 omitted."
+    },
+    {
+      "name": "image-tag-changed",
+      "fingerprint_hash": "b53598982cda3d7702816426204d4721e7499b9f1f2e7a627af4971952207158",
+      "job": "test",
+      "command": [
+        "go",
+        "test",
+        "./..."
+      ],
+      "script": false,
+      "image": "golang:1.24",
+      "inputs": {
+        "go.mod": "9675e5966bf37b6c5a2fdfd0f2d9a9c363851adcc00832233d20b99b5adb9e48",
+        "main.go": "55a60bb97151b2b4b680462447ce60ec34511b14fa10d77440c97b9777101566"
+      },
+      "env_assignments": [
+        "NODE_ENV=production",
+        "CI=true"
+      ],
+      "env_hashes": [
+        "CI=b5bea41b6c623f7c09f1bf24dcae58ebab3c0cdd90ad966bc43a45b44867e12b",
+        "NODE_ENV=ab8e18ef4ebebeddc0b3152ce9c9006e14fc05242e3fc9ce32246ea6a9543074"
+      ],
+      "services": [
+        "postgres:16",
+        "redis:7"
+      ],
+      "key_material_json": "{\"fingerprint_hash\":\"b53598982cda3d7702816426204d4721e7499b9f1f2e7a627af4971952207158\",\"job\":\"test\",\"command\":[\"go\",\"test\",\"./...\"],\"image\":\"golang:1.24\",\"inputs\":{\"go.mod\":\"9675e5966bf37b6c5a2fdfd0f2d9a9c363851adcc00832233d20b99b5adb9e48\",\"main.go\":\"55a60bb97151b2b4b680462447ce60ec34511b14fa10d77440c97b9777101566\"},\"env_hashes\":[\"CI=b5bea41b6c623f7c09f1bf24dcae58ebab3c0cdd90ad966bc43a45b44867e12b\",\"NODE_ENV=ab8e18ef4ebebeddc0b3152ce9c9006e14fc05242e3fc9ce32246ea6a9543074\"],\"services\":[\"postgres:16\",\"redis:7\"]}",
+      "cache_key": "0eeea7ee3d6049923b7c37263949a5267950cb72ade49f43ba3358338ed647c2",
+      "note": "Only image tag differs."
+    },
+    {
+      "name": "image-digest-form",
+      "fingerprint_hash": "b53598982cda3d7702816426204d4721e7499b9f1f2e7a627af4971952207158",
+      "job": "test",
+      "command": [
+        "go",
+        "test",
+        "./..."
+      ],
+      "script": false,
+      "image": "golang@sha256:ba986a3cc02317d9fd8be478d0ca1b6ec98697a948c976436a85376e50e12a60",
+      "inputs": {
+        "go.mod": "9675e5966bf37b6c5a2fdfd0f2d9a9c363851adcc00832233d20b99b5adb9e48",
+        "main.go": "55a60bb97151b2b4b680462447ce60ec34511b14fa10d77440c97b9777101566"
+      },
+      "env_assignments": [
+        "NODE_ENV=production",
+        "CI=true"
+      ],
+      "env_hashes": [
+        "CI=b5bea41b6c623f7c09f1bf24dcae58ebab3c0cdd90ad966bc43a45b44867e12b",
+        "NODE_ENV=ab8e18ef4ebebeddc0b3152ce9c9006e14fc05242e3fc9ce32246ea6a9543074"
+      ],
+      "services": [
+        "postgres:16",
+        "redis:7"
+      ],
+      "key_material_json": "{\"fingerprint_hash\":\"b53598982cda3d7702816426204d4721e7499b9f1f2e7a627af4971952207158\",\"job\":\"test\",\"command\":[\"go\",\"test\",\"./...\"],\"image\":\"golang@sha256:ba986a3cc02317d9fd8be478d0ca1b6ec98697a948c976436a85376e50e12a60\",\"inputs\":{\"go.mod\":\"9675e5966bf37b6c5a2fdfd0f2d9a9c363851adcc00832233d20b99b5adb9e48\",\"main.go\":\"55a60bb97151b2b4b680462447ce60ec34511b14fa10d77440c97b9777101566\"},\"env_hashes\":[\"CI=b5bea41b6c623f7c09f1bf24dcae58ebab3c0cdd90ad966bc43a45b44867e12b\",\"NODE_ENV=ab8e18ef4ebebeddc0b3152ce9c9006e14fc05242e3fc9ce32246ea6a9543074\"],\"services\":[\"postgres:16\",\"redis:7\"]}",
+      "cache_key": "f892b2810c4897f48f38ad329f9768768cda83c0c19f3834ebe4dfa6ae4db37c",
+      "note": "Image by digest (sha256 of the string \"golang:1.23\", synthetic). Key MUST differ from base: image string is keyed verbatim."
+    },
+    {
+      "name": "image-tag-and-digest-form",
+      "fingerprint_hash": "b53598982cda3d7702816426204d4721e7499b9f1f2e7a627af4971952207158",
+      "job": "test",
+      "command": [
+        "go",
+        "test",
+        "./..."
+      ],
+      "script": false,
+      "image": "golang:1.23@sha256:ba986a3cc02317d9fd8be478d0ca1b6ec98697a948c976436a85376e50e12a60",
+      "inputs": {
+        "go.mod": "9675e5966bf37b6c5a2fdfd0f2d9a9c363851adcc00832233d20b99b5adb9e48",
+        "main.go": "55a60bb97151b2b4b680462447ce60ec34511b14fa10d77440c97b9777101566"
+      },
+      "env_assignments": [
+        "NODE_ENV=production",
+        "CI=true"
+      ],
+      "env_hashes": [
+        "CI=b5bea41b6c623f7c09f1bf24dcae58ebab3c0cdd90ad966bc43a45b44867e12b",
+        "NODE_ENV=ab8e18ef4ebebeddc0b3152ce9c9006e14fc05242e3fc9ce32246ea6a9543074"
+      ],
+      "services": [
+        "postgres:16",
+        "redis:7"
+      ],
+      "key_material_json": "{\"fingerprint_hash\":\"b53598982cda3d7702816426204d4721e7499b9f1f2e7a627af4971952207158\",\"job\":\"test\",\"command\":[\"go\",\"test\",\"./...\"],\"image\":\"golang:1.23@sha256:ba986a3cc02317d9fd8be478d0ca1b6ec98697a948c976436a85376e50e12a60\",\"inputs\":{\"go.mod\":\"9675e5966bf37b6c5a2fdfd0f2d9a9c363851adcc00832233d20b99b5adb9e48\",\"main.go\":\"55a60bb97151b2b4b680462447ce60ec34511b14fa10d77440c97b9777101566\"},\"env_hashes\":[\"CI=b5bea41b6c623f7c09f1bf24dcae58ebab3c0cdd90ad966bc43a45b44867e12b\",\"NODE_ENV=ab8e18ef4ebebeddc0b3152ce9c9006e14fc05242e3fc9ce32246ea6a9543074\"],\"services\":[\"postgres:16\",\"redis:7\"]}",
+      "cache_key": "ac409e24db39136b2ec4c30c7d9aa39de916eb55f961eaaa72db6df1598b68da",
+      "note": "Image as tag@digest. Keyed verbatim; differs from both base and image-digest-form."
+    },
+    {
+      "name": "tree-content-changed",
+      "fingerprint_hash": "b53598982cda3d7702816426204d4721e7499b9f1f2e7a627af4971952207158",
+      "job": "test",
+      "command": [
+        "go",
+        "test",
+        "./..."
+      ],
+      "script": false,
+      "image": "golang:1.23",
+      "inputs": {
+        "go.mod": "9675e5966bf37b6c5a2fdfd0f2d9a9c363851adcc00832233d20b99b5adb9e48",
+        "main.go": "93251acedf207830c1f72744fab7afaed01618f4b3928be434698b435daffbac"
+      },
+      "env_assignments": [
+        "NODE_ENV=production",
+        "CI=true"
+      ],
+      "env_hashes": [
+        "CI=b5bea41b6c623f7c09f1bf24dcae58ebab3c0cdd90ad966bc43a45b44867e12b",
+        "NODE_ENV=ab8e18ef4ebebeddc0b3152ce9c9006e14fc05242e3fc9ce32246ea6a9543074"
+      ],
+      "services": [
+        "postgres:16",
+        "redis:7"
+      ],
+      "key_material_json": "{\"fingerprint_hash\":\"b53598982cda3d7702816426204d4721e7499b9f1f2e7a627af4971952207158\",\"job\":\"test\",\"command\":[\"go\",\"test\",\"./...\"],\"image\":\"golang:1.23\",\"inputs\":{\"go.mod\":\"9675e5966bf37b6c5a2fdfd0f2d9a9c363851adcc00832233d20b99b5adb9e48\",\"main.go\":\"93251acedf207830c1f72744fab7afaed01618f4b3928be434698b435daffbac\"},\"env_hashes\":[\"CI=b5bea41b6c623f7c09f1bf24dcae58ebab3c0cdd90ad966bc43a45b44867e12b\",\"NODE_ENV=ab8e18ef4ebebeddc0b3152ce9c9006e14fc05242e3fc9ce32246ea6a9543074\"],\"services\":[\"postgres:16\",\"redis:7\"]}",
+      "cache_key": "e8e514ec10b9aa8ec8812efd36204b06dd24033dab85a9a0c3801ae51fb2e4b6",
+      "note": "Only main.go content hash differs."
+    },
+    {
+      "name": "input-added",
+      "fingerprint_hash": "b53598982cda3d7702816426204d4721e7499b9f1f2e7a627af4971952207158",
+      "job": "test",
+      "command": [
+        "go",
+        "test",
+        "./..."
+      ],
+      "script": false,
+      "image": "golang:1.23",
+      "inputs": {
+        "go.mod": "9675e5966bf37b6c5a2fdfd0f2d9a9c363851adcc00832233d20b99b5adb9e48",
+        "main.go": "55a60bb97151b2b4b680462447ce60ec34511b14fa10d77440c97b9777101566",
+        "util.go": "c42441ab60cd91a4af4005ce39e237d1f9b5b40b9719a5b41d3dc587db846ec1"
+      },
+      "env_assignments": [
+        "NODE_ENV=production",
+        "CI=true"
+      ],
+      "env_hashes": [
+        "CI=b5bea41b6c623f7c09f1bf24dcae58ebab3c0cdd90ad966bc43a45b44867e12b",
+        "NODE_ENV=ab8e18ef4ebebeddc0b3152ce9c9006e14fc05242e3fc9ce32246ea6a9543074"
+      ],
+      "services": [
+        "postgres:16",
+        "redis:7"
+      ],
+      "key_material_json": "{\"fingerprint_hash\":\"b53598982cda3d7702816426204d4721e7499b9f1f2e7a627af4971952207158\",\"job\":\"test\",\"command\":[\"go\",\"test\",\"./...\"],\"image\":\"golang:1.23\",\"inputs\":{\"go.mod\":\"9675e5966bf37b6c5a2fdfd0f2d9a9c363851adcc00832233d20b99b5adb9e48\",\"main.go\":\"55a60bb97151b2b4b680462447ce60ec34511b14fa10d77440c97b9777101566\",\"util.go\":\"c42441ab60cd91a4af4005ce39e237d1f9b5b40b9719a5b41d3dc587db846ec1\"},\"env_hashes\":[\"CI=b5bea41b6c623f7c09f1bf24dcae58ebab3c0cdd90ad966bc43a45b44867e12b\",\"NODE_ENV=ab8e18ef4ebebeddc0b3152ce9c9006e14fc05242e3fc9ce32246ea6a9543074\"],\"services\":[\"postgres:16\",\"redis:7\"]}",
+      "cache_key": "038b2f064cf06bccfd75e02a81c29a79a173f01b9d807c051052c809dbced8a8",
+      "note": "One extra input file (util.go)."
+    },
+    {
+      "name": "env-value-changed",
+      "fingerprint_hash": "b53598982cda3d7702816426204d4721e7499b9f1f2e7a627af4971952207158",
+      "job": "test",
+      "command": [
+        "go",
+        "test",
+        "./..."
+      ],
+      "script": false,
+      "image": "golang:1.23",
+      "inputs": {
+        "go.mod": "9675e5966bf37b6c5a2fdfd0f2d9a9c363851adcc00832233d20b99b5adb9e48",
+        "main.go": "55a60bb97151b2b4b680462447ce60ec34511b14fa10d77440c97b9777101566"
+      },
+      "env_assignments": [
+        "NODE_ENV=staging",
+        "CI=true"
+      ],
+      "env_hashes": [
+        "CI=b5bea41b6c623f7c09f1bf24dcae58ebab3c0cdd90ad966bc43a45b44867e12b",
+        "NODE_ENV=e919a75364398a449f860aeadddc57fa0502145a4e63959ddb33c417a48dc0da"
+      ],
+      "services": [
+        "postgres:16",
+        "redis:7"
+      ],
+      "key_material_json": "{\"fingerprint_hash\":\"b53598982cda3d7702816426204d4721e7499b9f1f2e7a627af4971952207158\",\"job\":\"test\",\"command\":[\"go\",\"test\",\"./...\"],\"image\":\"golang:1.23\",\"inputs\":{\"go.mod\":\"9675e5966bf37b6c5a2fdfd0f2d9a9c363851adcc00832233d20b99b5adb9e48\",\"main.go\":\"55a60bb97151b2b4b680462447ce60ec34511b14fa10d77440c97b9777101566\"},\"env_hashes\":[\"CI=b5bea41b6c623f7c09f1bf24dcae58ebab3c0cdd90ad966bc43a45b44867e12b\",\"NODE_ENV=e919a75364398a449f860aeadddc57fa0502145a4e63959ddb33c417a48dc0da\"],\"services\":[\"postgres:16\",\"redis:7\"]}",
+      "cache_key": "9cb62f00560fa9ba15da3686515a3c3647f632e514ecd7395cc8082080d883b1",
+      "note": "NODE_ENV production -\u003e staging. Only the hashed assignment changes; values never stored."
+    },
+    {
+      "name": "env-added",
+      "fingerprint_hash": "b53598982cda3d7702816426204d4721e7499b9f1f2e7a627af4971952207158",
+      "job": "test",
+      "command": [
+        "go",
+        "test",
+        "./..."
+      ],
+      "script": false,
+      "image": "golang:1.23",
+      "inputs": {
+        "go.mod": "9675e5966bf37b6c5a2fdfd0f2d9a9c363851adcc00832233d20b99b5adb9e48",
+        "main.go": "55a60bb97151b2b4b680462447ce60ec34511b14fa10d77440c97b9777101566"
+      },
+      "env_assignments": [
+        "NODE_ENV=production",
+        "CI=true",
+        "EXTRA=1"
+      ],
+      "env_hashes": [
+        "CI=b5bea41b6c623f7c09f1bf24dcae58ebab3c0cdd90ad966bc43a45b44867e12b",
+        "EXTRA=6b86b273ff34fce19d6b804eff5a3f5747ada4eaa22f1d49c01e52ddb7875b4b",
+        "NODE_ENV=ab8e18ef4ebebeddc0b3152ce9c9006e14fc05242e3fc9ce32246ea6a9543074"
+      ],
+      "services": [
+        "postgres:16",
+        "redis:7"
+      ],
+      "key_material_json": "{\"fingerprint_hash\":\"b53598982cda3d7702816426204d4721e7499b9f1f2e7a627af4971952207158\",\"job\":\"test\",\"command\":[\"go\",\"test\",\"./...\"],\"image\":\"golang:1.23\",\"inputs\":{\"go.mod\":\"9675e5966bf37b6c5a2fdfd0f2d9a9c363851adcc00832233d20b99b5adb9e48\",\"main.go\":\"55a60bb97151b2b4b680462447ce60ec34511b14fa10d77440c97b9777101566\"},\"env_hashes\":[\"CI=b5bea41b6c623f7c09f1bf24dcae58ebab3c0cdd90ad966bc43a45b44867e12b\",\"EXTRA=6b86b273ff34fce19d6b804eff5a3f5747ada4eaa22f1d49c01e52ddb7875b4b\",\"NODE_ENV=ab8e18ef4ebebeddc0b3152ce9c9006e14fc05242e3fc9ce32246ea6a9543074\"],\"services\":[\"postgres:16\",\"redis:7\"]}",
+      "cache_key": "9b7fdf2dac988b7307b66b9ad6d530833fca0597f737f8c093e5b64fa4c3113c",
+      "note": "One extra env assignment."
+    },
+    {
+      "name": "env-order-shuffled",
+      "fingerprint_hash": "b53598982cda3d7702816426204d4721e7499b9f1f2e7a627af4971952207158",
+      "job": "test",
+      "command": [
+        "go",
+        "test",
+        "./..."
+      ],
+      "script": false,
+      "image": "golang:1.23",
+      "inputs": {
+        "go.mod": "9675e5966bf37b6c5a2fdfd0f2d9a9c363851adcc00832233d20b99b5adb9e48",
+        "main.go": "55a60bb97151b2b4b680462447ce60ec34511b14fa10d77440c97b9777101566"
+      },
+      "env_assignments": [
+        "CI=true",
+        "NODE_ENV=production"
+      ],
+      "env_hashes": [
+        "CI=b5bea41b6c623f7c09f1bf24dcae58ebab3c0cdd90ad966bc43a45b44867e12b",
+        "NODE_ENV=ab8e18ef4ebebeddc0b3152ce9c9006e14fc05242e3fc9ce32246ea6a9543074"
+      ],
+      "services": [
+        "postgres:16",
+        "redis:7"
+      ],
+      "key_material_json": "{\"fingerprint_hash\":\"b53598982cda3d7702816426204d4721e7499b9f1f2e7a627af4971952207158\",\"job\":\"test\",\"command\":[\"go\",\"test\",\"./...\"],\"image\":\"golang:1.23\",\"inputs\":{\"go.mod\":\"9675e5966bf37b6c5a2fdfd0f2d9a9c363851adcc00832233d20b99b5adb9e48\",\"main.go\":\"55a60bb97151b2b4b680462447ce60ec34511b14fa10d77440c97b9777101566\"},\"env_hashes\":[\"CI=b5bea41b6c623f7c09f1bf24dcae58ebab3c0cdd90ad966bc43a45b44867e12b\",\"NODE_ENV=ab8e18ef4ebebeddc0b3152ce9c9006e14fc05242e3fc9ce32246ea6a9543074\"],\"services\":[\"postgres:16\",\"redis:7\"]}",
+      "cache_key": "266c6af9c0abbc68998bfadde27ea181c6f806161b8c6ebe94802491a1a82538",
+      "note": "Same env set, different input order. Key MUST equal base (sorted before hashing)."
+    },
+    {
+      "name": "service-changed",
+      "fingerprint_hash": "b53598982cda3d7702816426204d4721e7499b9f1f2e7a627af4971952207158",
+      "job": "test",
+      "command": [
+        "go",
+        "test",
+        "./..."
+      ],
+      "script": false,
+      "image": "golang:1.23",
+      "inputs": {
+        "go.mod": "9675e5966bf37b6c5a2fdfd0f2d9a9c363851adcc00832233d20b99b5adb9e48",
+        "main.go": "55a60bb97151b2b4b680462447ce60ec34511b14fa10d77440c97b9777101566"
+      },
+      "env_assignments": [
+        "NODE_ENV=production",
+        "CI=true"
+      ],
+      "env_hashes": [
+        "CI=b5bea41b6c623f7c09f1bf24dcae58ebab3c0cdd90ad966bc43a45b44867e12b",
+        "NODE_ENV=ab8e18ef4ebebeddc0b3152ce9c9006e14fc05242e3fc9ce32246ea6a9543074"
+      ],
+      "services": [
+        "postgres:15",
+        "redis:7"
+      ],
+      "key_material_json": "{\"fingerprint_hash\":\"b53598982cda3d7702816426204d4721e7499b9f1f2e7a627af4971952207158\",\"job\":\"test\",\"command\":[\"go\",\"test\",\"./...\"],\"image\":\"golang:1.23\",\"inputs\":{\"go.mod\":\"9675e5966bf37b6c5a2fdfd0f2d9a9c363851adcc00832233d20b99b5adb9e48\",\"main.go\":\"55a60bb97151b2b4b680462447ce60ec34511b14fa10d77440c97b9777101566\"},\"env_hashes\":[\"CI=b5bea41b6c623f7c09f1bf24dcae58ebab3c0cdd90ad966bc43a45b44867e12b\",\"NODE_ENV=ab8e18ef4ebebeddc0b3152ce9c9006e14fc05242e3fc9ce32246ea6a9543074\"],\"services\":[\"postgres:15\",\"redis:7\"]}",
+      "cache_key": "1afa853e1f6a575879a0251dbbbdfabe92276f5910639ddd014165a026e2fb97",
+      "note": "postgres:16 -\u003e postgres:15."
+    },
+    {
+      "name": "service-order-shuffled",
+      "fingerprint_hash": "b53598982cda3d7702816426204d4721e7499b9f1f2e7a627af4971952207158",
+      "job": "test",
+      "command": [
+        "go",
+        "test",
+        "./..."
+      ],
+      "script": false,
+      "image": "golang:1.23",
+      "inputs": {
+        "go.mod": "9675e5966bf37b6c5a2fdfd0f2d9a9c363851adcc00832233d20b99b5adb9e48",
+        "main.go": "55a60bb97151b2b4b680462447ce60ec34511b14fa10d77440c97b9777101566"
+      },
+      "env_assignments": [
+        "NODE_ENV=production",
+        "CI=true"
+      ],
+      "env_hashes": [
+        "CI=b5bea41b6c623f7c09f1bf24dcae58ebab3c0cdd90ad966bc43a45b44867e12b",
+        "NODE_ENV=ab8e18ef4ebebeddc0b3152ce9c9006e14fc05242e3fc9ce32246ea6a9543074"
+      ],
+      "services": [
+        "postgres:16",
+        "redis:7"
+      ],
+      "key_material_json": "{\"fingerprint_hash\":\"b53598982cda3d7702816426204d4721e7499b9f1f2e7a627af4971952207158\",\"job\":\"test\",\"command\":[\"go\",\"test\",\"./...\"],\"image\":\"golang:1.23\",\"inputs\":{\"go.mod\":\"9675e5966bf37b6c5a2fdfd0f2d9a9c363851adcc00832233d20b99b5adb9e48\",\"main.go\":\"55a60bb97151b2b4b680462447ce60ec34511b14fa10d77440c97b9777101566\"},\"env_hashes\":[\"CI=b5bea41b6c623f7c09f1bf24dcae58ebab3c0cdd90ad966bc43a45b44867e12b\",\"NODE_ENV=ab8e18ef4ebebeddc0b3152ce9c9006e14fc05242e3fc9ce32246ea6a9543074\"],\"services\":[\"postgres:16\",\"redis:7\"]}",
+      "cache_key": "266c6af9c0abbc68998bfadde27ea181c6f806161b8c6ebe94802491a1a82538",
+      "note": "Same services, different order. Key MUST equal base."
+    },
+    {
+      "name": "service-digest-form",
+      "fingerprint_hash": "b53598982cda3d7702816426204d4721e7499b9f1f2e7a627af4971952207158",
+      "job": "test",
+      "command": [
+        "go",
+        "test",
+        "./..."
+      ],
+      "script": false,
+      "image": "golang:1.23",
+      "inputs": {
+        "go.mod": "9675e5966bf37b6c5a2fdfd0f2d9a9c363851adcc00832233d20b99b5adb9e48",
+        "main.go": "55a60bb97151b2b4b680462447ce60ec34511b14fa10d77440c97b9777101566"
+      },
+      "env_assignments": [
+        "NODE_ENV=production",
+        "CI=true"
+      ],
+      "env_hashes": [
+        "CI=b5bea41b6c623f7c09f1bf24dcae58ebab3c0cdd90ad966bc43a45b44867e12b",
+        "NODE_ENV=ab8e18ef4ebebeddc0b3152ce9c9006e14fc05242e3fc9ce32246ea6a9543074"
+      ],
+      "services": [
+        "postgres@sha256:59ab5ab3c94d2f5bf4f2895b2c7d1ee62ccb27127ac7f9da36862593d17ed34e",
+        "redis:7"
+      ],
+      "key_material_json": "{\"fingerprint_hash\":\"b53598982cda3d7702816426204d4721e7499b9f1f2e7a627af4971952207158\",\"job\":\"test\",\"command\":[\"go\",\"test\",\"./...\"],\"image\":\"golang:1.23\",\"inputs\":{\"go.mod\":\"9675e5966bf37b6c5a2fdfd0f2d9a9c363851adcc00832233d20b99b5adb9e48\",\"main.go\":\"55a60bb97151b2b4b680462447ce60ec34511b14fa10d77440c97b9777101566\"},\"env_hashes\":[\"CI=b5bea41b6c623f7c09f1bf24dcae58ebab3c0cdd90ad966bc43a45b44867e12b\",\"NODE_ENV=ab8e18ef4ebebeddc0b3152ce9c9006e14fc05242e3fc9ce32246ea6a9543074\"],\"services\":[\"postgres@sha256:59ab5ab3c94d2f5bf4f2895b2c7d1ee62ccb27127ac7f9da36862593d17ed34e\",\"redis:7\"]}",
+      "cache_key": "31679f9501d55f26b6266964a454d1553783bb0447e2c553288c58ac2d854c8b",
+      "note": "Service image by digest (sha256 of \"postgres:16\", synthetic). Keyed verbatim."
+    },
+    {
+      "name": "fingerprint-changed",
+      "fingerprint_hash": "bb8e7daa4250c7710d85ae924755babf0442903201e0873fe7122e729a161b9a",
+      "job": "test",
+      "command": [
+        "go",
+        "test",
+        "./..."
+      ],
+      "script": false,
+      "image": "golang:1.23",
+      "inputs": {
+        "go.mod": "9675e5966bf37b6c5a2fdfd0f2d9a9c363851adcc00832233d20b99b5adb9e48",
+        "main.go": "55a60bb97151b2b4b680462447ce60ec34511b14fa10d77440c97b9777101566"
+      },
+      "env_assignments": [
+        "NODE_ENV=production",
+        "CI=true"
+      ],
+      "env_hashes": [
+        "CI=b5bea41b6c623f7c09f1bf24dcae58ebab3c0cdd90ad966bc43a45b44867e12b",
+        "NODE_ENV=ab8e18ef4ebebeddc0b3152ce9c9006e14fc05242e3fc9ce32246ea6a9543074"
+      ],
+      "services": [
+        "postgres:16",
+        "redis:7"
+      ],
+      "key_material_json": "{\"fingerprint_hash\":\"bb8e7daa4250c7710d85ae924755babf0442903201e0873fe7122e729a161b9a\",\"job\":\"test\",\"command\":[\"go\",\"test\",\"./...\"],\"image\":\"golang:1.23\",\"inputs\":{\"go.mod\":\"9675e5966bf37b6c5a2fdfd0f2d9a9c363851adcc00832233d20b99b5adb9e48\",\"main.go\":\"55a60bb97151b2b4b680462447ce60ec34511b14fa10d77440c97b9777101566\"},\"env_hashes\":[\"CI=b5bea41b6c623f7c09f1bf24dcae58ebab3c0cdd90ad966bc43a45b44867e12b\",\"NODE_ENV=ab8e18ef4ebebeddc0b3152ce9c9006e14fc05242e3fc9ce32246ea6a9543074\"],\"services\":[\"postgres:16\",\"redis:7\"]}",
+      "cache_key": "6316504ae7ab11ad756e7b741708933e0f1b35d03a52c2787990c76837b7032e",
+      "note": "Fingerprint hash of fp-runtime-changed. Only fingerprint_hash differs."
+    },
+    {
+      "name": "no-env-no-services",
+      "fingerprint_hash": "b53598982cda3d7702816426204d4721e7499b9f1f2e7a627af4971952207158",
+      "job": "test",
+      "command": [
+        "go",
+        "test",
+        "./..."
+      ],
+      "script": false,
+      "image": "golang:1.23",
+      "inputs": {
+        "go.mod": "9675e5966bf37b6c5a2fdfd0f2d9a9c363851adcc00832233d20b99b5adb9e48",
+        "main.go": "55a60bb97151b2b4b680462447ce60ec34511b14fa10d77440c97b9777101566"
+      },
+      "env_assignments": null,
+      "env_hashes": [],
+      "services": null,
+      "key_material_json": "{\"fingerprint_hash\":\"b53598982cda3d7702816426204d4721e7499b9f1f2e7a627af4971952207158\",\"job\":\"test\",\"command\":[\"go\",\"test\",\"./...\"],\"image\":\"golang:1.23\",\"inputs\":{\"go.mod\":\"9675e5966bf37b6c5a2fdfd0f2d9a9c363851adcc00832233d20b99b5adb9e48\",\"main.go\":\"55a60bb97151b2b4b680462447ce60ec34511b14fa10d77440c97b9777101566\"}}",
+      "cache_key": "0818814556539770cb174b282f6919a68b323e01c2c649c7a00bbd0a2856316a",
+      "note": "CacheKey form: env and services absent (omitted from material JSON)."
+    },
+    {
+      "name": "empty-inputs",
+      "fingerprint_hash": "b53598982cda3d7702816426204d4721e7499b9f1f2e7a627af4971952207158",
+      "job": "test",
+      "command": [
+        "go",
+        "test",
+        "./..."
+      ],
+      "script": false,
+      "image": "golang:1.23",
+      "inputs": null,
+      "env_assignments": [
+        "NODE_ENV=production",
+        "CI=true"
+      ],
+      "env_hashes": [
+        "CI=b5bea41b6c623f7c09f1bf24dcae58ebab3c0cdd90ad966bc43a45b44867e12b",
+        "NODE_ENV=ab8e18ef4ebebeddc0b3152ce9c9006e14fc05242e3fc9ce32246ea6a9543074"
+      ],
+      "services": [
+        "postgres:16",
+        "redis:7"
+      ],
+      "key_material_json": "{\"fingerprint_hash\":\"b53598982cda3d7702816426204d4721e7499b9f1f2e7a627af4971952207158\",\"job\":\"test\",\"command\":[\"go\",\"test\",\"./...\"],\"image\":\"golang:1.23\",\"env_hashes\":[\"CI=b5bea41b6c623f7c09f1bf24dcae58ebab3c0cdd90ad966bc43a45b44867e12b\",\"NODE_ENV=ab8e18ef4ebebeddc0b3152ce9c9006e14fc05242e3fc9ce32246ea6a9543074\"],\"services\":[\"postgres:16\",\"redis:7\"]}",
+      "cache_key": "4c826655bcfa0a44ea118a50606bd3a3e0cb8080cc6d2af8451389431886bfec",
+      "note": "No inputs map. Inputs omitted from material JSON."
+    },
+    {
+      "name": "empty-image",
+      "fingerprint_hash": "b53598982cda3d7702816426204d4721e7499b9f1f2e7a627af4971952207158",
+      "job": "test",
+      "command": [
+        "go",
+        "test",
+        "./..."
+      ],
+      "script": false,
+      "image": "",
+      "inputs": {
+        "go.mod": "9675e5966bf37b6c5a2fdfd0f2d9a9c363851adcc00832233d20b99b5adb9e48",
+        "main.go": "55a60bb97151b2b4b680462447ce60ec34511b14fa10d77440c97b9777101566"
+      },
+      "env_assignments": [
+        "NODE_ENV=production",
+        "CI=true"
+      ],
+      "env_hashes": [
+        "CI=b5bea41b6c623f7c09f1bf24dcae58ebab3c0cdd90ad966bc43a45b44867e12b",
+        "NODE_ENV=ab8e18ef4ebebeddc0b3152ce9c9006e14fc05242e3fc9ce32246ea6a9543074"
+      ],
+      "services": [
+        "postgres:16",
+        "redis:7"
+      ],
+      "key_material_json": "{\"fingerprint_hash\":\"b53598982cda3d7702816426204d4721e7499b9f1f2e7a627af4971952207158\",\"job\":\"test\",\"command\":[\"go\",\"test\",\"./...\"],\"inputs\":{\"go.mod\":\"9675e5966bf37b6c5a2fdfd0f2d9a9c363851adcc00832233d20b99b5adb9e48\",\"main.go\":\"55a60bb97151b2b4b680462447ce60ec34511b14fa10d77440c97b9777101566\"},\"env_hashes\":[\"CI=b5bea41b6c623f7c09f1bf24dcae58ebab3c0cdd90ad966bc43a45b44867e12b\",\"NODE_ENV=ab8e18ef4ebebeddc0b3152ce9c9006e14fc05242e3fc9ce32246ea6a9543074\"],\"services\":[\"postgres:16\",\"redis:7\"]}",
+      "cache_key": "f2a687373ee5a1ff81a8de82f6c3fbc940136238e8acf98592f094f3d0401531",
+      "note": "Empty image string. Image omitted from material JSON."
+    },
+    {
+      "name": "empty-command",
+      "fingerprint_hash": "b53598982cda3d7702816426204d4721e7499b9f1f2e7a627af4971952207158",
+      "job": "test",
+      "command": null,
+      "script": false,
+      "image": "golang:1.23",
+      "inputs": {
+        "go.mod": "9675e5966bf37b6c5a2fdfd0f2d9a9c363851adcc00832233d20b99b5adb9e48",
+        "main.go": "55a60bb97151b2b4b680462447ce60ec34511b14fa10d77440c97b9777101566"
+      },
+      "env_assignments": [
+        "NODE_ENV=production",
+        "CI=true"
+      ],
+      "env_hashes": [
+        "CI=b5bea41b6c623f7c09f1bf24dcae58ebab3c0cdd90ad966bc43a45b44867e12b",
+        "NODE_ENV=ab8e18ef4ebebeddc0b3152ce9c9006e14fc05242e3fc9ce32246ea6a9543074"
+      ],
+      "services": [
+        "postgres:16",
+        "redis:7"
+      ],
+      "key_material_json": "{\"fingerprint_hash\":\"b53598982cda3d7702816426204d4721e7499b9f1f2e7a627af4971952207158\",\"job\":\"test\",\"image\":\"golang:1.23\",\"inputs\":{\"go.mod\":\"9675e5966bf37b6c5a2fdfd0f2d9a9c363851adcc00832233d20b99b5adb9e48\",\"main.go\":\"55a60bb97151b2b4b680462447ce60ec34511b14fa10d77440c97b9777101566\"},\"env_hashes\":[\"CI=b5bea41b6c623f7c09f1bf24dcae58ebab3c0cdd90ad966bc43a45b44867e12b\",\"NODE_ENV=ab8e18ef4ebebeddc0b3152ce9c9006e14fc05242e3fc9ce32246ea6a9543074\"],\"services\":[\"postgres:16\",\"redis:7\"]}",
+      "cache_key": "42f8f79939360fa4455a42d7cc4bb59b65d2d7df4ce2e4845dbb6940596d9dc3",
+      "note": "Empty command. Command omitted from material JSON."
+    }
+  ],
+  "env_hash_vectors": [
+    {
+      "name": "env-base",
+      "assignments": [
+        "NODE_ENV=production",
+        "CI=true"
+      ],
+      "env_hashes": [
+        "CI=b5bea41b6c623f7c09f1bf24dcae58ebab3c0cdd90ad966bc43a45b44867e12b",
+        "NODE_ENV=ab8e18ef4ebebeddc0b3152ce9c9006e14fc05242e3fc9ce32246ea6a9543074"
+      ],
+      "env_hash": "93ce96615b18558c1366153c204899a419a076acd6a95fbafc02ad183ccc8dc9",
+      "note": "Two explicit assignments; output sorted by full NAME=hash string."
+    },
+    {
+      "name": "env-empty-value",
+      "assignments": [
+        "EMPTY="
+      ],
+      "env_hashes": [
+        "EMPTY=e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      ],
+      "env_hash": "3dafcbbdeccb1cfc4024078d97860ee0753dc41b5402edb84b3bf54ddb3324a1",
+      "note": "NAME= with empty value hashes as sha256(\"\")."
+    },
+    {
+      "name": "env-duplicate-name",
+      "assignments": [
+        "A=1",
+        "A=2"
+      ],
+      "env_hashes": [
+        "A=d4735e3a265e16eee03f59718b9b5d03019c07d8b6c51f90da3a666eec13ab35"
+      ],
+      "env_hash": "9d7b87c74a6fe9cd6f6e436833aca1f90373b089ac34f364fbfd057faf48e9fe",
+      "note": "Duplicate NAME: last assignment wins (map by name)."
+    },
+    {
+      "name": "env-value-with-equals",
+      "assignments": [
+        "TOKEN=a=b=c"
+      ],
+      "env_hashes": [
+        "TOKEN=7986b7a514f6eafc96bead000b44f48ecb6c92c2ab6d003a1cdc5a60962958f5"
+      ],
+      "env_hash": "0cf1462a970aa7f74e2cdde318f7800a4062f3c804d02b1f36a8b7727a9a9b11",
+      "note": "Value may contain '='; split is on the first '='."
+    },
+    {
+      "name": "env-none",
+      "assignments": null,
+      "env_hashes": [],
+      "env_hash": "",
+      "note": "No assignments: empty hashes, empty EnvHash."
+    }
+  ],
+  "fingerprint_vectors": [
+    {
+      "name": "fp-full",
+      "fingerprint": {
+        "format_version": 1,
+        "captured_at": "2026-12-05T10:00:00Z",
+        "git_commit": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "os": "linux",
+        "arch": "amd64",
+        "timezone": "Asia/Kolkata",
+        "locale": "en_US.UTF-8",
+        "runtimes": {
+          "go": "1.23.4",
+          "node": "20.11.0"
+        },
+        "env_names": [
+          "PATH",
+          "HOME",
+          "CI"
+        ],
+        "env_values": {
+          "NODE_ENV": "production"
+        },
+        "lockfiles": {
+          "go.sum": "74baf74cb676c9201d6762feaffdcaff2a1814c3a1cd473834119a0de485ba5d"
+        },
+        "case_sensitive": true,
+        "cpu_count": 8,
+        "memory_mb": 16384,
+        "runner_image": "ubuntu24/20251123.1",
+        "os_release": "ubuntu 24.04",
+        "services": {
+          "postgres": "postgres:16"
+        },
+        "container_image": "golang:1.23",
+        "line_endings": "lf",
+        "executable_files": 3,
+        "symlinks": 1,
+        "lockfile_packages": {
+          "go.sum": {
+            "example.com/dep": "v1.2.3"
+          }
+        },
+        "tools": {
+          "docker": "27.5.1",
+          "git": "2.43.0"
+        }
+      },
+      "canonical_json": "{\"arch\":\"amd64\",\"case_sensitive\":true,\"container_image\":\"golang:1.23\",\"env_names\":[\"CI\",\"HOME\",\"PATH\"],\"executable_files\":3,\"line_endings\":\"lf\",\"locale\":\"en_US.UTF-8\",\"lockfiles\":{\"go.sum\":\"74baf74cb676c9201d6762feaffdcaff2a1814c3a1cd473834119a0de485ba5d\"},\"os\":\"linux\",\"os_release\":\"ubuntu 24.04\",\"runner_image\":\"ubuntu24/20251123.1\",\"runtimes\":{\"go\":\"1.23.4\",\"node\":\"20.11.0\"},\"services\":{\"postgres\":\"postgres:16\"},\"symlinks\":1,\"timezone\":\"Asia/Kolkata\",\"tools\":{\"docker\":\"27.5.1\",\"git\":\"2.43.0\"}}",
+      "hash": "b53598982cda3d7702816426204d4721e7499b9f1f2e7a627af4971952207158",
+      "note": "Full fingerprint; hash excludes captured_at, git_commit, cpu_count, memory_mb, env_values, lockfile_packages, format_version."
+    },
+    {
+      "name": "fp-same-env-volatile-changed",
+      "fingerprint": {
+        "format_version": 0,
+        "captured_at": "2027-01-01T00:00:00Z",
+        "git_commit": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+        "os": "linux",
+        "arch": "amd64",
+        "timezone": "Asia/Kolkata",
+        "locale": "en_US.UTF-8",
+        "runtimes": {
+          "go": "1.23.4",
+          "node": "20.11.0"
+        },
+        "env_names": [
+          "CI",
+          "PATH",
+          "HOME",
+          "PATH"
+        ],
+        "env_values": {
+          "EXTRA": "x",
+          "NODE_ENV": "staging"
+        },
+        "lockfiles": {
+          "go.sum": "74baf74cb676c9201d6762feaffdcaff2a1814c3a1cd473834119a0de485ba5d"
+        },
+        "case_sensitive": true,
+        "cpu_count": 2,
+        "memory_mb": 4096,
+        "runner_image": "ubuntu24/20251123.1",
+        "os_release": "ubuntu 24.04",
+        "services": {
+          "postgres": "postgres:16"
+        },
+        "container_image": "golang:1.23",
+        "line_endings": "lf",
+        "executable_files": 3,
+        "symlinks": 1,
+        "lockfile_packages": {
+          "go.sum": {
+            "example.com/dep": "v9.9.9"
+          }
+        },
+        "tools": {
+          "docker": "27.5.1",
+          "git": "2.43.0"
+        }
+      },
+      "canonical_json": "{\"arch\":\"amd64\",\"case_sensitive\":true,\"container_image\":\"golang:1.23\",\"env_names\":[\"CI\",\"HOME\",\"PATH\"],\"executable_files\":3,\"line_endings\":\"lf\",\"locale\":\"en_US.UTF-8\",\"lockfiles\":{\"go.sum\":\"74baf74cb676c9201d6762feaffdcaff2a1814c3a1cd473834119a0de485ba5d\"},\"os\":\"linux\",\"os_release\":\"ubuntu 24.04\",\"runner_image\":\"ubuntu24/20251123.1\",\"runtimes\":{\"go\":\"1.23.4\",\"node\":\"20.11.0\"},\"services\":{\"postgres\":\"postgres:16\"},\"symlinks\":1,\"timezone\":\"Asia/Kolkata\",\"tools\":{\"docker\":\"27.5.1\",\"git\":\"2.43.0\"}}",
+      "hash": "b53598982cda3d7702816426204d4721e7499b9f1f2e7a627af4971952207158",
+      "note": "Same environment as fp-full with volatile/derived fields changed, env_names unsorted+duplicated, format_version 0. Hash MUST equal fp-full."
+    },
+    {
+      "name": "fp-runtime-changed",
+      "fingerprint": {
+        "format_version": 1,
+        "captured_at": "2026-12-05T10:00:00Z",
+        "git_commit": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "os": "linux",
+        "arch": "amd64",
+        "timezone": "Asia/Kolkata",
+        "locale": "en_US.UTF-8",
+        "runtimes": {
+          "go": "1.24.0",
+          "node": "20.11.0"
+        },
+        "env_names": [
+          "PATH",
+          "HOME",
+          "CI"
+        ],
+        "env_values": {
+          "NODE_ENV": "production"
+        },
+        "lockfiles": {
+          "go.sum": "74baf74cb676c9201d6762feaffdcaff2a1814c3a1cd473834119a0de485ba5d"
+        },
+        "case_sensitive": true,
+        "cpu_count": 8,
+        "memory_mb": 16384,
+        "runner_image": "ubuntu24/20251123.1",
+        "os_release": "ubuntu 24.04",
+        "services": {
+          "postgres": "postgres:16"
+        },
+        "container_image": "golang:1.23",
+        "line_endings": "lf",
+        "executable_files": 3,
+        "symlinks": 1,
+        "lockfile_packages": {
+          "go.sum": {
+            "example.com/dep": "v1.2.3"
+          }
+        },
+        "tools": {
+          "docker": "27.5.1",
+          "git": "2.43.0"
+        }
+      },
+      "canonical_json": "{\"arch\":\"amd64\",\"case_sensitive\":true,\"container_image\":\"golang:1.23\",\"env_names\":[\"CI\",\"HOME\",\"PATH\"],\"executable_files\":3,\"line_endings\":\"lf\",\"locale\":\"en_US.UTF-8\",\"lockfiles\":{\"go.sum\":\"74baf74cb676c9201d6762feaffdcaff2a1814c3a1cd473834119a0de485ba5d\"},\"os\":\"linux\",\"os_release\":\"ubuntu 24.04\",\"runner_image\":\"ubuntu24/20251123.1\",\"runtimes\":{\"go\":\"1.24.0\",\"node\":\"20.11.0\"},\"services\":{\"postgres\":\"postgres:16\"},\"symlinks\":1,\"timezone\":\"Asia/Kolkata\",\"tools\":{\"docker\":\"27.5.1\",\"git\":\"2.43.0\"}}",
+      "hash": "bb8e7daa4250c7710d85ae924755babf0442903201e0873fe7122e729a161b9a",
+      "note": "Identical to fp-full except go 1.23.4 -\u003e 1.24.0. Hash MUST differ from fp-full."
+    },
+    {
+      "name": "fp-minimal",
+      "fingerprint": {
+        "format_version": 0,
+        "captured_at": "0001-01-01T00:00:00Z",
+        "git_commit": "",
+        "os": "linux",
+        "arch": "arm64",
+        "timezone": "UTC",
+        "locale": "",
+        "runtimes": {
+          "python": "3.12.1"
+        },
+        "env_names": null,
+        "env_values": null,
+        "lockfiles": null,
+        "cpu_count": 0,
+        "memory_mb": 0,
+        "runner_image": "",
+        "os_release": "",
+        "services": null,
+        "container_image": "",
+        "line_endings": "",
+        "executable_files": 0,
+        "symlinks": 0,
+        "lockfile_packages": null,
+        "tools": null
+      },
+      "canonical_json": "{\"arch\":\"arm64\",\"container_image\":\"\",\"env_names\":[],\"executable_files\":0,\"line_endings\":\"\",\"locale\":\"\",\"lockfiles\":{},\"os\":\"linux\",\"os_release\":\"\",\"runner_image\":\"\",\"runtimes\":{\"python\":\"3.12.1\"},\"services\":{},\"symlinks\":0,\"timezone\":\"UTC\",\"tools\":{}}",
+      "hash": "81dbdfd99bad1a5cda88b25730ee30384cd19b38f45fd996adaa8f617540e3fe",
+      "note": "Minimal fingerprint: nil maps/slices normalise to empty in canonical JSON."
+    }
+  ],
+  "generated_by": "LocalCI v0.12.2 internal/hermetic CacheKeyWithEnv + internal/fingerprint Hash (real code, Go 1.26.11)"
+}

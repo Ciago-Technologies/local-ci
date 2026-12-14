@@ -2,10 +2,12 @@ package fingerprint
 
 import (
 	"encoding/json"
+	"io"
 	"io/fs"
 	"os"
 	"path/filepath"
 	"regexp"
+	"sort"
 	"strings"
 
 	"gopkg.in/yaml.v3"
@@ -31,7 +33,19 @@ func lockfilePackages(root string) map[string]map[string]string {
 		if !lockfileNames[d.Name()] {
 			return nil
 		}
-		data, err := os.ReadFile(path)
+		if d.Type()&fs.ModeSymlink != 0 || !d.Type().IsRegular() {
+			return nil
+		}
+		// Bounded read: lockfiles can be large, but a hostile
+		// multi-GB "lockfile" must not exhaust memory. 32MB
+		// covers real-world lockfiles; larger ones still
+		// contribute their hash via Lockfiles.
+		fh, err := os.Open(path)
+		if err != nil {
+			return nil
+		}
+		data, err := io.ReadAll(io.LimitReader(fh, 32<<20))
+		_ = fh.Close()
 		if err != nil {
 			return nil
 		}
@@ -94,7 +108,23 @@ func parsePackageLockJSON(data []byte) map[string]string {
 		return nil
 	}
 	out := map[string]string{}
-	for key, pkg := range doc.Packages {
+	// Deterministic selection: the shallowest node_modules
+	// entry for a package wins (a nested copy under another
+	// package must not shadow the top-level one depending on
+	// map iteration order).
+	keys := make([]string, 0, len(doc.Packages))
+	for key := range doc.Packages {
+		keys = append(keys, key)
+	}
+	sort.Slice(keys, func(i, j int) bool {
+		di, dj := strings.Count(keys[i], "node_modules/"), strings.Count(keys[j], "node_modules/")
+		if di != dj {
+			return di < dj
+		}
+		return keys[i] < keys[j]
+	})
+	for _, key := range keys {
+		pkg := doc.Packages[key]
 		if pkg.Version == "" || key == "" {
 			continue
 		}
@@ -103,7 +133,9 @@ func parsePackageLockJSON(data []byte) map[string]string {
 		if i := strings.LastIndex(name, "node_modules/"); i >= 0 {
 			name = name[i+len("node_modules/"):]
 		}
-		out[name] = pkg.Version
+		if _, exists := out[name]; !exists {
+			out[name] = pkg.Version
+		}
 	}
 	if len(out) > 0 {
 		return out
@@ -113,13 +145,24 @@ func parsePackageLockJSON(data []byte) map[string]string {
 		Version      string         `json:"version"`
 		Dependencies map[string]dep `json:"dependencies"`
 	}
+	// Breadth-first with sorted keys: shallower entries win,
+	// deterministically.
 	var rec func(m map[string]dep)
 	rec = func(m map[string]dep) {
-		for name, d := range m {
-			if d.Version != "" {
-				out[name] = d.Version
+		names := make([]string, 0, len(m))
+		for name := range m {
+			names = append(names, name)
+		}
+		sort.Strings(names)
+		for _, name := range names {
+			if d := m[name]; d.Version != "" {
+				if _, exists := out[name]; !exists {
+					out[name] = d.Version
+				}
 			}
-			rec(d.Dependencies)
+		}
+		for _, name := range names {
+			rec(m[name].Dependencies)
 		}
 	}
 	var legacy struct {

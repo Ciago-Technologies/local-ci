@@ -1,0 +1,10 @@
+diff --git a/pager.go b/pager.go
+--- a/pager.go
++++ b/pager.go
+@@ -3,5 +3,5 @@
+ // Page returns the items for a 1-based page. Callers pass
+ // page numbers straight from user input; Page clamps them.
+ func Page(items []string, page, size int) []string {
+-	start := page * size
++	start := (page - 1) * size
+ 	if start > len(items) {

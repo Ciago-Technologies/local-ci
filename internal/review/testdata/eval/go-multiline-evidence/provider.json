@@ -1,0 +1,14 @@
+{
+ "findings": [
+  {
+   "file": "page.go",
+   "line": 8,
+   "severity": "warning",
+   "confidence": 0.9,
+   "category": "logic",
+   "title": "Off-by-one: end clamp drops the last element",
+   "evidence": "if end > len(items) {\n\t\tend = len(items) - 1\n\t}\n\treturn items[start:end]"
+  }
+ ],
+ "verdicts": {}
+}

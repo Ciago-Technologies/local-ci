@@ -1,0 +1,7 @@
+[
+ {
+  "file": "handler.go",
+  "line": 9,
+  "category": "resource-leak"
+ }
+]

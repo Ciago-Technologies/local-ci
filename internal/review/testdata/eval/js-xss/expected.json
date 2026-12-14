@@ -1,0 +1,7 @@
+[
+ {
+  "file": "app.js",
+  "line": 2,
+  "category": "xss"
+ }
+]

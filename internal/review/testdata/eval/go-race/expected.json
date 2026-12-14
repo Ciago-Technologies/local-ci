@@ -1,0 +1,7 @@
+[
+ {
+  "file": "cache.go",
+  "line": 6,
+  "category": "race"
+ }
+]

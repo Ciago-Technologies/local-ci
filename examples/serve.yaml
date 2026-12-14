@@ -1,0 +1,31 @@
+# LocalCI Serve configuration — see docs/SERVE.md.
+# Secrets come from the environment, never from this file:
+#   LOCALCI_GITLAB_TOKEN    GitLab api-scope token
+#   LOCALCI_WEBHOOK_SECRET  webhook secret token (same value in GitLab)
+#   LOCALCI_REVIEW_API_KEY  model key (provider.mode: service only)
+
+listen: 127.0.0.1:4100
+public_url: https://localci.example.com
+state_dir: /var/lib/localci-serve
+
+gitlab:
+  api_base: https://gitlab.com/api/v4
+  web_base: https://gitlab.com
+  token_env: LOCALCI_GITLAB_TOKEN
+
+projects:
+  - path: my-group/my-project
+
+provider:
+  # none    = deterministic rules + linters + cross-file checks + repo context (no model)
+  # service = the operator model below reviews every project
+  # repo    = each repo's base-ref .localci/review.yaml provider (CI-mode behaviour)
+  mode: none
+  # base_url: http://localhost:11434/v1
+  # model: qwen2.5-coder:7b
+  # tier: small
+
+concurrency: 2
+review_timeout: 10m
+docstrings: true
+verify_fixes: false

@@ -1,0 +1,7 @@
+[
+ {
+  "file": "db.go",
+  "line": 9,
+  "category": "sql-injection"
+ }
+]

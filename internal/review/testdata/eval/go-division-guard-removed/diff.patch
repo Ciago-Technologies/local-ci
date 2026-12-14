@@ -1,0 +1,12 @@
+diff --git a/pricing.go b/pricing.go
+--- a/pricing.go
++++ b/pricing.go
+@@ -1,8 +1,5 @@
+ package main
+ 
+ func Average(total int, count int) int {
+-	if count == 0 {
+-		return 0
+-	}
+ 	return total / count
+ }

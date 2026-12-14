@@ -1,0 +1,7 @@
+[
+ {
+  "file": "db.py",
+  "line": 2,
+  "category": "sql-injection"
+ }
+]

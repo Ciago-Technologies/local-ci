@@ -1,7 +1,6 @@
 package fingerprint
 
 import (
-	"encoding/json"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -20,6 +19,12 @@ const BaselineMaxAgeDays = 30
 // not a difference: a stale baseline can still be correct, it just
 // deserves a re-capture.
 func StalenessWarning(baseline *Fingerprint, maxAgeDays int) string {
+	return StalenessWarningForFile(baseline, maxAgeDays, "")
+}
+
+// StalenessWarningForFile is StalenessWarning naming the
+// baseline file it refers to.
+func StalenessWarningForFile(baseline *Fingerprint, maxAgeDays int, path string) string {
 	if baseline == nil || baseline.CapturedAt.IsZero() {
 		return ""
 	}
@@ -28,8 +33,12 @@ func StalenessWarning(baseline *Fingerprint, maxAgeDays int) string {
 		return ""
 	}
 	days := int(age.Hours() / 24)
-	return fmt.Sprintf("Note: baseline is %d days old (captured %s) — re-capture it: localci capture -o .localci/local.json",
-		days, baseline.CapturedAt.Format("2006-01-02"))
+	name := "baseline"
+	if path != "" {
+		name = "baseline " + path
+	}
+	return fmt.Sprintf("Note: %s is %d days old (captured %s) — re-capture it: localci capture -o .localci/local.json",
+		name, days, baseline.CapturedAt.Format("2006-01-02"))
 }
 
 // PickBaseline chooses, from the *.json files in dir, the baseline
@@ -45,9 +54,23 @@ func StalenessWarning(baseline *Fingerprint, maxAgeDays int) string {
 // an error — diffing against a wildly wrong baseline is worse
 // than no baseline.
 func PickBaseline(dir string, ci *Fingerprint) (string, *Fingerprint, error) {
+	path, fp, _, err := PickBaselineWithWarnings(dir, ci)
+	return path, fp, err
+}
+
+// PickBaselineWithWarnings is PickBaseline plus warnings: one
+// per skipped corrupt/invalid .json candidate (with its parse
+// error), and one when no same-OS baseline exists and the
+// best-scoring different-OS baseline is used instead. An OS
+// mismatch is disqualifying whenever a same-OS candidate
+// exists.
+func PickBaselineWithWarnings(dir string, ci *Fingerprint) (string, *Fingerprint, []string, error) {
+	if ci == nil {
+		return "", nil, nil, fmt.Errorf("picking a baseline in %s: CI fingerprint is nil", dir)
+	}
 	entries, err := os.ReadDir(dir)
 	if err != nil {
-		return "", nil, fmt.Errorf("reading baseline dir %s: %w", dir, err)
+		return "", nil, nil, fmt.Errorf("reading baseline dir %s: %w", dir, err)
 	}
 	type candidate struct {
 		path  string
@@ -55,42 +78,57 @@ func PickBaseline(dir string, ci *Fingerprint) (string, *Fingerprint, error) {
 		score int
 	}
 	var cands []candidate
+	var warnings []string
 	for _, e := range entries {
 		if e.IsDir() || !strings.HasSuffix(e.Name(), ".json") {
 			continue
 		}
 		path := filepath.Join(dir, e.Name())
-		data, err := os.ReadFile(path)
+		fp, err := LoadFingerprintFile(path)
 		if err != nil {
+			warnings = append(warnings, fmt.Sprintf("skipping baseline candidate %s: %v", path, err))
 			continue
 		}
-		var fp Fingerprint
-		if err := json.Unmarshal(data, &fp); err != nil {
-			continue
-		}
-		cands = append(cands, candidate{path: path, fp: &fp, score: baselineScore(&fp, ci)})
+		cands = append(cands, candidate{path: path, fp: fp, score: baselineScore(fp, ci)})
 	}
 	if len(cands) == 0 {
-		return "", nil, fmt.Errorf("no baseline fingerprints found in %s (expected .localci/*.json)", dir)
+		return "", nil, warnings, fmt.Errorf("no baseline fingerprints found in %s (expected .localci/*.json)", dir)
 	}
-	sort.Slice(cands, func(i, j int) bool {
-		if cands[i].score != cands[j].score {
-			return cands[i].score > cands[j].score
+	// OS mismatch is disqualifying when a same-OS candidate
+	// exists; otherwise fall back to the best score overall
+	// with a warning.
+	var sameOS []candidate
+	for _, c := range cands {
+		if c.fp.OS != "" && c.fp.OS == ci.OS {
+			sameOS = append(sameOS, c)
+		}
+	}
+	pool := cands
+	if len(sameOS) > 0 {
+		pool = sameOS
+	}
+	sort.Slice(pool, func(i, j int) bool {
+		if pool[i].score != pool[j].score {
+			return pool[i].score > pool[j].score
 		}
 		// Prefer local.json on a tie — it is the documented default.
-		iLocal := filepath.Base(cands[i].path) == "local.json"
-		jLocal := filepath.Base(cands[j].path) == "local.json"
+		iLocal := filepath.Base(pool[i].path) == "local.json"
+		jLocal := filepath.Base(pool[j].path) == "local.json"
 		if iLocal != jLocal {
 			return iLocal
 		}
-		return cands[i].path < cands[j].path
+		return pool[i].path < pool[j].path
 	})
-	best := cands[0]
+	best := pool[0]
 	if best.score <= 0 {
-		return "", nil, fmt.Errorf("no baseline in %s matches this CI environment (os %s/%s, runtimes %v) — capture one with: localci capture -o %s/<name>.json",
+		return "", nil, warnings, fmt.Errorf("no baseline in %s matches this CI environment (os %s/%s, runtimes %v) — capture one with: localci capture -o %s/<name>.json",
 			dir, ci.OS, ci.Arch, ci.Runtimes, dir)
 	}
-	return best.path, best.fp, nil
+	if len(sameOS) == 0 {
+		warnings = append(warnings, fmt.Sprintf("no baseline in %s matches the CI OS %q — using best-scoring baseline %s (os %q) instead; differences may be platform noise",
+			dir, ci.OS, best.path, best.fp.OS))
+	}
+	return best.path, best.fp, warnings, nil
 }
 
 // baselineScore ranks how well a baseline matches the CI fingerprint.
@@ -100,6 +138,9 @@ func PickBaseline(dir string, ci *Fingerprint) (string, *Fingerprint, error) {
 // run just because both are amd64 — at least the OS or a runtime
 // must overlap, otherwise the score is 0.
 func baselineScore(base, ci *Fingerprint) int {
+	if base == nil || ci == nil {
+		return 0
+	}
 	score := 0
 	matched := false
 	if base.OS != "" && base.OS == ci.OS {

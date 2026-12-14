@@ -1,0 +1,1 @@
+[{"file": "secrets.go", "line": 4, "category": "hardcoded-secret"}, {"file": "settings.json", "line": 2, "category": "hardcoded-secret"}]

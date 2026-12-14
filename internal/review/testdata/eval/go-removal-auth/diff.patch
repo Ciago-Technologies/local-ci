@@ -1,0 +1,12 @@
+diff --git a/auth.go b/auth.go
+--- a/auth.go
++++ b/auth.go
+@@ -1,8 +1,5 @@
+ package auth
+ 
+ func Handle(u *User) string {
+-	if !isAdmin(u) {
+-		return "denied"
+-	}
+ 	return "ok"
+ }

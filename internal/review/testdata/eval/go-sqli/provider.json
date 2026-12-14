@@ -1,0 +1,15 @@
+{
+ "findings": [
+  {
+   "file": "db.go",
+   "line": 9,
+   "severity": "critical",
+   "confidence": 0.95,
+   "category": "sql-injection",
+   "title": "SQL injection via Sprintf",
+   "evidence": "q := fmt.Sprintf(\"SELECT id, name FROM users WHERE id = %s\", id)",
+   "suggestion": "q := \"SELECT id, name FROM users WHERE id = $1\""
+  }
+ ],
+ "verdicts": {}
+}

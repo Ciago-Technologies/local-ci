@@ -1,0 +1,6 @@
+diff --git a/store.go b/store.go
+--- a/store.go
++++ b/store.go
+@@ -3,1 +3,1 @@
+-func Save(id string) error { return nil }
++func Save(id string, data []byte) error { return nil }

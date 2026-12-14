@@ -1,0 +1,1 @@
+{"findings":[{"category":"logic","confidence":0.85,"evidence":"return Page(items, page, 20)","file":"handler.go","line":7,"severity":"warning","title":"Page now expects 1-based pages but Handle passes the raw query page (0 when absent) — negative slice start panics"}],"verdicts":{}}

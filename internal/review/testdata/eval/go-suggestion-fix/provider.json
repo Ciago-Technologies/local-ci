@@ -1,0 +1,19 @@
+{
+ "findings": [
+  {
+   "file": "add.go",
+   "line": 4,
+   "severity": "warning",
+   "confidence": 0.95,
+   "category": "logic",
+   "title": "Add subtracts instead of adding",
+   "evidence": "return a - b",
+   "suggestion": "\treturn a + b"
+  }
+ ],
+ "verdicts": {
+  "logic": {
+   "verdict": "confirmed"
+  }
+ }
+}

@@ -134,7 +134,7 @@ func TestRun_DryRunWithService(t *testing.T) {
 		t.Fatalf("dry run with service code=%d err=%v", code, err)
 	}
 	s := out.String()
-	for _, want := range []string{"docker run -d --name localci-postgres postgres:16", "docker run", "left running", "docker rm -f localci-postgres"} {
+	for _, want := range []string{"docker run -d --name localci-postgres --network localci-net --network-alias postgres postgres:16", "docker run", "left running", "docker rm -f localci-postgres"} {
 		if !strings.Contains(s, want) {
 			t.Errorf("dry run with service output missing %q:\n%s", want, s)
 		}
@@ -142,9 +142,13 @@ func TestRun_DryRunWithService(t *testing.T) {
 }
 
 func TestRun_WithServiceStartsItFirst(t *testing.T) {
-	// Fake docker: record args, exit 0 for -d runs, exit 3 for the main run.
+	// Fake docker: record args; inspect reports the service
+	// once started (state file), -d runs exit 0, main run 3.
 	bin := t.TempDir()
-	script := "#!/bin/sh\necho \"FAKE-DOCKER $@\" >> \"" + filepath.Join(bin, "calls.txt") + "\"\nif [ \"$2\" = \"-d\" ]; then exit 0; fi\nexit 3\n"
+	script := "#!/bin/sh\necho \"FAKE-DOCKER $@\" >> \"" + filepath.Join(bin, "calls.txt") + "\"\n" +
+		"if [ \"$1\" = \"network\" ]; then exit 0; fi\n" +
+		"if [ \"$1\" = \"inspect\" ]; then if [ -f \"" + filepath.Join(bin, "started") + "\" ]; then echo \"true|postgres:16||localci-net,\"; exit 0; fi; echo \"Error: No such object\" >&2; exit 1; fi\n" +
+		"if [ \"$2\" = \"-d\" ]; then touch \"" + filepath.Join(bin, "started") + "\"; exit 0; fi\nexit 3\n"
 	if err := os.WriteFile(filepath.Join(bin, "docker"), []byte(script), 0o755); err != nil {
 		t.Fatal(err)
 	}
@@ -158,7 +162,7 @@ func TestRun_WithServiceStartsItFirst(t *testing.T) {
 		t.Errorf("exit code = %d, want 3", code)
 	}
 	calls, _ := os.ReadFile(filepath.Join(bin, "calls.txt"))
-	if !strings.Contains(string(calls), "run -d --name localci-postgres postgres:16") {
+	if !strings.Contains(string(calls), "run -d --name localci-postgres --network localci-net --network-alias postgres postgres:16") {
 		t.Errorf("docker calls missing service start: %s", calls)
 	}
 	if !strings.Contains(errOut.String(), "localci-postgres") {
