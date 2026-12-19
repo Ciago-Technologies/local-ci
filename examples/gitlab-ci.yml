@@ -29,11 +29,9 @@ localci-check:
     # Bump this one line to move to a newer LocalCI release.
     LOCALCI_VERSION: "v0.16.1"
   script:
-    # Install LocalCI from the GitLab release. `go install
-    # github.com/Ciago-Technologies/local-ci@latest` also works,
-    # but @latest resolves via GitHub tags, which currently lag
-    # the GitLab releases (v0.7.4 vs v0.16.1) — the release binary
-    # gets you the review and hermetic-execution features.
+    # Install LocalCI from the GitLab release (mirrored on GitHub).
+    # `go install github.com/Ciago-Technologies/local-ci@latest`
+    # also works; the release binary is named localci.
     - |
       BASE="https://gitlab.com/api/v4/projects/89700074/packages/generic/localci/$LOCALCI_VERSION"
       curl -fsSL -o localci_linux_amd64.tar.gz "$BASE/localci_linux_amd64.tar.gz"

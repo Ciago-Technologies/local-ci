@@ -19,10 +19,9 @@ See [examples/gitlab-ci.yml](../examples/gitlab-ci.yml).
    GitLab package registry, captures in CI, and diffs against the
    baseline. It fails the pipeline when differences are found.
    (Installing with `go install github.com/Ciago-Technologies/local-ci@latest`
-   also works, but `@latest` resolves via GitHub tags, which
-   currently lag the GitLab releases — v0.7.4 vs v0.11.1 — so the
-   example pins the release binary, checksum-verified, via the
-   `LOCALCI_VERSION` variable at the top of the job.)
+   also works; the example pins the release binary,
+   checksum-verified, via the `LOCALCI_VERSION` variable at
+   the top of the job.)
 
 3. Workflow-aware filtering works the same way. The example
    guards the flag — it passes `--workflows .github/workflows`

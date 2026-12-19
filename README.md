@@ -76,11 +76,10 @@ values are recorded only for vars you explicitly name with
 values appear in diffs and PR comments (SARIF output redacts
 them).
 
-> Use it as a GitHub Action with `uses: Ciago-Technologies/local-ci@v0.7.4`
-> (the Action stays on v0.7.4 until the next GitHub tag; the standalone
-> binaries below are v0.16.1). Note: the GitHub Marketplace listing
-> published at v0.4.1 is not currently reachable (checked 2026-12-02);
-> the Action itself works directly from the repo.
+> Use it as a GitHub Action with `uses: Ciago-Technologies/local-ci@v0.16.1`.
+> Note: the GitHub Marketplace listing published at v0.4.1 is not
+> currently reachable (checked 2026-12-02); the Action itself works
+> directly from the repo.
 > Docs: [Reference](docs/REFERENCE.md), [Review](docs/REVIEW.md),
 > [Action](docs/ACTION.md), [Run a step locally](docs/RUN.md),
 > [GitLab](docs/GITLAB.md), [Hermetic runs](docs/HERMETIC.md),
@@ -92,16 +91,17 @@ them).
 ### Download a prebuilt binary (v0.16.1)
 
 Prebuilt binaries for Linux, macOS and Windows (amd64 + arm64) are on the
-[GitLab v0.16.1 release](https://gitlab.com/ciago-technologies-group/local-ci/-/releases/v0.16.1):
+[GitHub v0.16.1 release](https://github.com/Ciago-Technologies/local-ci/releases/tag/v0.16.1)
+(mirrored on [GitLab](https://gitlab.com/ciago-technologies-group/local-ci/-/releases/v0.16.1)):
 
-- Linux: [localci_linux_amd64.tar.gz](https://gitlab.com/api/v4/projects/89700074/packages/generic/localci/v0.16.1/localci_linux_amd64.tar.gz) · [localci_linux_arm64.tar.gz](https://gitlab.com/api/v4/projects/89700074/packages/generic/localci/v0.16.1/localci_linux_arm64.tar.gz)
-- macOS: [localci_darwin_amd64.tar.gz](https://gitlab.com/api/v4/projects/89700074/packages/generic/localci/v0.16.1/localci_darwin_amd64.tar.gz) · [localci_darwin_arm64.tar.gz](https://gitlab.com/api/v4/projects/89700074/packages/generic/localci/v0.16.1/localci_darwin_arm64.tar.gz)
-- Windows: [localci_windows_amd64.zip](https://gitlab.com/api/v4/projects/89700074/packages/generic/localci/v0.16.1/localci_windows_amd64.zip) · [localci_windows_arm64.zip](https://gitlab.com/api/v4/projects/89700074/packages/generic/localci/v0.16.1/localci_windows_arm64.zip)
+- Linux: [localci_linux_amd64.tar.gz](https://github.com/Ciago-Technologies/local-ci/releases/download/v0.16.1/localci_linux_amd64.tar.gz) · [localci_linux_arm64.tar.gz](https://github.com/Ciago-Technologies/local-ci/releases/download/v0.16.1/localci_linux_arm64.tar.gz)
+- macOS: [localci_darwin_amd64.tar.gz](https://github.com/Ciago-Technologies/local-ci/releases/download/v0.16.1/localci_darwin_amd64.tar.gz) · [localci_darwin_arm64.tar.gz](https://github.com/Ciago-Technologies/local-ci/releases/download/v0.16.1/localci_darwin_arm64.tar.gz)
+- Windows: [localci_windows_amd64.zip](https://github.com/Ciago-Technologies/local-ci/releases/download/v0.16.1/localci_windows_amd64.zip) · [localci_windows_arm64.zip](https://github.com/Ciago-Technologies/local-ci/releases/download/v0.16.1/localci_windows_arm64.zip)
 
 Verify your download against the published checksums before running it:
 
 ```bash
-curl -LO https://gitlab.com/api/v4/projects/89700074/packages/generic/localci/v0.16.1/checksums.txt
+curl -LO https://github.com/Ciago-Technologies/local-ci/releases/download/v0.16.1/checksums.txt
 # checksums.txt lists every release archive; check only your file's line:
 grep " localci_linux_amd64.tar.gz$" checksums.txt | sha256sum -c -
 # macOS: grep " localci_darwin_arm64.tar.gz$" checksums.txt | shasum -a 256 -c -
@@ -111,8 +111,7 @@ tar -xzf localci_linux_amd64.tar.gz
 
 Current downloads are checksum-verified only. Cosign signatures
 and SBOMs are configured in `.goreleaser.yml` and will accompany
-the next GitHub release; the GitLab releases stay checksum-only
-until then.
+a future release.
 
 ### Install with Go
 
@@ -121,10 +120,7 @@ go install github.com/Ciago-Technologies/local-ci@latest
 local-ci --version   # go install names the binary local-ci (module name)
 ```
 
-Note: `go install` resolves via GitHub tags, which currently
-lag the GitLab releases (v0.7.4 vs v0.16.1) — the release
-binary above gets you the current review and hermetic
-features. The binary name difference (`local-ci` vs `localci`)
+Note: the binary name difference (`local-ci` vs `localci`)
 is only the file name; behaviour is identical.
 
 Or build from source (Go 1.23+):
@@ -495,7 +491,7 @@ jobs:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
 
       - name: LocalCI — local vs CI
-        uses: Ciago-Technologies/local-ci@v0.7.4
+        uses: Ciago-Technologies/local-ci@v0.16.1
         with:
           local-fingerprint: .localci/local.json
           fail-on-diff: 'true'
@@ -604,11 +600,11 @@ What LocalCI does not do yet, stated plainly:
   the PR title/body. GitHub review-thread resolution on
   `@localci dismiss` is not implemented yet (GitLab
   discussions resolve today).
-- **Distribution gaps.** The GitHub Action is frozen at
-  `@v0.7.4` and the Marketplace listing is currently
-  unreachable; current releases are the GitLab binaries above.
-  Releases are checksum-verified only (Cosign/SBOM configured,
-  not yet attached). Real-Mac verification is still open.
+- **Distribution gaps.** The GitHub Marketplace listing is
+  currently unreachable (the Action works directly from the
+  repo at `@v0.16.1`). Releases are checksum-verified only
+  (Cosign/SBOM configured, not yet attached). Real-Mac
+  verification is still open.
 
 ## CI
 
@@ -620,9 +616,8 @@ VM: it polls the GitLab mirror every ~5 minutes and runs
 `checksums.txt` are kept as build artifacts (see the `Jenkinsfile`
 in the repo root; docs-only changes skip the heavy stages).
 GitLab CI is demoted — the Free shared-runner minutes were
-exhausted, so Jenkins is the pipeline of record. The GitHub Action
-remains at `@v0.7.4` until the next GitHub tag; release binaries
-come from the GitLab releases linked above.
+exhausted, so Jenkins is the pipeline of record. Release binaries
+are published on GitHub and mirrored on GitLab (links above).
 
 ## Contributing
 
