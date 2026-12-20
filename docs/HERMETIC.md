@@ -303,3 +303,15 @@ compensates for those differences.
   stderr distinguishes them).
 - `cache`, `flaky`, `replay` — 0 on success, 2 on usage/IO
   errors; `replay` returns the replayed command's exit code.
+
+## Cache signing (J2)
+
+Opt-in Ed25519 signing of cache entries. `localci cache keygen`
+creates `~/.config/localci/cache-signing.key` (0600) +
+`cache-signing.pub`; env overrides
+`LOCALCI_CACHE_SIGNING_KEY_FILE` / `LOCALCI_CACHE_VERIFY_KEY_FILE`.
+With a private key, entries are signed on write (`signature.json`
+beside the entry); with verify keys configured, unsigned or
+invalid entries are a cache miss and are evicted — never an
+error, never a blocked run. No keys = unsigned behaviour exactly
+as before. A configured-but-broken key file is a loud error.

@@ -772,6 +772,14 @@ func CacheGet(cacheDir, key string) (entry *CacheEntry, log string, found bool, 
 	if err := json.Unmarshal(data, &e); err != nil {
 		return nil, "", false, nil
 	}
+	// J2: when verify keys are configured, unsigned/invalid entries
+	// are a miss + evict, never an error.
+	if ok, verr := verifyEntryDir(entryDir(cacheDir, key), e); verr != nil {
+		return nil, "", false, verr
+	} else if !ok {
+		_ = os.RemoveAll(entryDir(cacheDir, key))
+		return nil, "", false, nil
+	}
 	logData, _ := os.ReadFile(filepath.Join(entryDir(cacheDir, key), "log.txt"))
 	return &e, string(logData), true, nil
 }
@@ -863,6 +871,11 @@ func cachePut(cacheDir string, entry CacheEntry, artifactsDir string, writeLog f
 	// result.json goes last: an entry without it is visibly
 	// partial, never mistaken for a complete outcome.
 	if err := writeFileSync(filepath.Join(tmp, "result.json"), append(data, '\n'), 0o644); err != nil {
+		return nil, err
+	}
+	// J2: sign when a signing key is configured (no key = unsigned,
+	// exactly as before). A configured-but-broken key is an error.
+	if err := signEntryDir(tmp, entry); err != nil {
 		return nil, err
 	}
 	final := entryDir(cacheDir, entry.Key)

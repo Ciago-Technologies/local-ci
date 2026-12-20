@@ -1028,7 +1028,7 @@ func hostPortOf(mapping string) string {
 
 func runCache(args []string) int {
 	if len(args) < 1 {
-		fmt.Fprintln(os.Stderr, "localci cache: usage: localci cache list|prune [--dir DIR]")
+		fmt.Fprintln(os.Stderr, "localci cache: usage: localci cache list|prune|keygen [--dir DIR]")
 		return 2
 	}
 	sub := args[0]
@@ -1047,6 +1047,14 @@ func runCache(args []string) int {
 		cdir = hermetic.ResolveAgainstDir(*dir, cdir)
 	}
 	switch sub {
+	case "keygen":
+		priv, pub, keyID, err := hermetic.GenerateCacheKeypair()
+		if err != nil {
+			fmt.Fprintf(os.Stderr, "localci cache keygen: %v\n", err)
+			return 2
+		}
+		fmt.Printf("Cache signing keypair created (key_id %s)\n  private: %s (0600, keep secret)\n  public:  %s (share with verifiers/runners)\nEntries are signed on write and verified on read from now on.\n", keyID, priv, pub)
+		return 0
 	case "list":
 		infos, err := hermetic.CacheList(cdir)
 		if err != nil {
