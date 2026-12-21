@@ -586,9 +586,9 @@ What LocalCI does not do yet, stated plainly:
   tag can move under you. Digest pinning is a joint milestone
   with the LocalCI platform and is not shipped yet. (Platform
   replay already uses the recorded `image_actual` verbatim.)
-- **Cache entries are not signed.** The local cache trusts
-  your own machine; cryptographic signing for shared caches is
-  a joint platform milestone, not shipped.
+- **Cache signing is opt-in.** Since v0.17.0 entries can be
+  Ed25519-signed (`localci cache keygen`); without keys the
+  local cache trusts your own machine, exactly as before.
 - **Model depth varies.** Small local models get the
   medium-depth treatment with severity caps; subtle-issue
   recall needs a mid/frontier model. With no model reachable,
@@ -621,8 +621,11 @@ are published on GitHub and mirrored on GitLab (links above).
 
 ## Contributing
 
-See [CONTRIBUTING.md](CONTRIBUTING.md). Good first issues to pick up
-are listed in [docs/GOOD_FIRST_ISSUES.md](docs/GOOD_FIRST_ISSUES.md).
+See [CONTRIBUTING.md](CONTRIBUTING.md), the
+[Code of Conduct](CODE_OF_CONDUCT.md) and the
+[AI contribution policy](AI_POLICY.md). Good first issues to pick up
+are listed in [docs/GOOD_FIRST_ISSUES.md](docs/GOOD_FIRST_ISSUES.md);
+student project ideas live in [docs/GSOC.md](docs/GSOC.md).
 
 ## License
 
