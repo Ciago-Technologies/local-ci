@@ -1,7 +1,7 @@
 # LocalCI reference
 
 Complete command, flag, configuration and rule reference for the
-`localci` binary (v0.16.1). Every flag below is taken from the
+`localci` binary (v0.17.0). Every flag below is taken from the
 binary's own help output (`localci <command> --help`); every rule
 ID is taken from the source (`internal/review/rules.go`,
 `crossfile.go`, `docstring.go`). For the product overview start
@@ -12,7 +12,7 @@ surface see [CONTRACTS.md](CONTRACTS.md).
 
 - `localci --help` prints the full usage summary;
   `localci --version` prints the version (e.g. `localci
-  0.16.1`). Every subcommand accepts `--help` for its own flag
+  0.17.0`). Every subcommand accepts `--help` for its own flag
   list (the source of the tables below).
 
 - One static binary, no daemon required (except `localci serve`,
@@ -869,16 +869,16 @@ error-handling classes.
 
 | Rule ID | Severity | Category | Fires when | Example trigger |
 |---|---|---|---|---|
-| `secrets/hardcoded-secret` | critical | hardcoded-secret | A credential-shaped literal is assigned in added code (evidence stored redacted). Precision boundary (v0.16.1): evidently-dummy values (known dummy words, `password123`-shaped, single dictionary words, repeats/sequences) in test/fixture paths and prose in docstrings/block comments do not fire; real-format (AKIA/`ghp_`/private-key) or high-entropy values fire everywhere; a trivial value in production code fires at warning. The same literal value repeated in one file is one finding titled with its occurrence count and lines; distinct values stay distinct findings | `apiKey := "..."` |
+| `secrets/hardcoded-secret` | critical | hardcoded-secret | A credential-shaped literal is assigned in added code (evidence stored redacted). Precision boundary (v0.17.0): evidently-dummy values (known dummy words, `password123`-shaped, single dictionary words, repeats/sequences) in test/fixture paths and prose in docstrings/block comments do not fire; real-format (AKIA/`ghp_`/private-key) or high-entropy values fire everywhere; a trivial value in production code fires at warning. The same literal value repeated in one file is one finding titled with its occurrence count and lines; distinct values stay distinct findings | `apiKey := "..."` |
 | `sql-injection/string-built-query` | critical | sql-injection | A SQL query is built by string concatenation/format and executed | `fmt.Sprintf("SELECT … WHERE id = %s", id)` passed to `QueryRow` |
 | `xss/unescaped-html` | warning | xss | Unescaped HTML insertion | `el.innerHTML = "<b>" + name + "</b>"` |
 | `nil-deref/unsafe-type-assertion` | warning | nil-deref | Go type assertion without the ok check | `s := v.(string)` |
 | `nil-deref/map-index-deref` | warning | nil-deref | Pointer from a Go map lookup dereferenced without an ok/nil check | `u := users[id]; return u.Name` |
-| `error-handling/ignored-error` | warning | ignored-error | A Go error return is discarded (`_ =`, blanked multi-return, unchecked call). A bare `x.Close()` does not fire when the file declares a no-return `Close()` and no error-returning `Close` (v0.16.1); known error-returning receivers (`f`, `conn`, `resp`, ...) always fire | `_ = os.WriteFile(path, data, 0o644)` |
+| `error-handling/ignored-error` | warning | ignored-error | A Go error return is discarded (`_ =`, blanked multi-return, unchecked call). A bare `x.Close()` does not fire when the file declares a no-return `Close()` and no error-returning `Close` (v0.17.0); known error-returning receivers (`f`, `conn`, `resp`, ...) always fire | `_ = os.WriteFile(path, data, 0o644)` |
 | `error-handling/empty-catch` | warning | ignored-error | Empty catch/except block swallows errors | `catch (e) {}` / `except: pass` |
 | `race/shared-mutable-state` | warning | race | Package-level mutable state mutated without synchronisation (Go) | `var store = map[string]string{}` written in a handler |
 | `go/parse-error` | warning | parse-error | A changed Go file does not parse | syntax error in an added `.go` file |
-| `removal/security-relevant-removed` | warning | security-removal | Security-relevant code (auth checks, guards, validation, error handling, Close/defer) is deleted in the diff **and verified gone at HEAD** (v0.16.1): no fire when the line, its call substance, or an err-check pattern survives within ±20 lines of the removal point or appears in the changeset's added lines (moved/reformatted); resource-cleanup removals in test files never fire. Presence far from the removal point does not suppress a partial removal | an `if !authorized { return ... }` block removed |
+| `removal/security-relevant-removed` | warning | security-removal | Security-relevant code (auth checks, guards, validation, error handling, Close/defer) is deleted in the diff **and verified gone at HEAD** (v0.17.0): no fire when the line, its call substance, or an err-check pattern survives within ±20 lines of the removal point or appears in the changeset's added lines (moved/reformatted); resource-cleanup removals in test files never fire. Presence far from the removal point does not suppress a partial removal | an `if !authorized { return ... }` block removed |
 | `logic/division-guard-removed` | warning | logic | A zero-guard before a division/modulo is removed | `if count == 0 { return 0 }` deleted above `total / count` |
 | `compose/port-exposure-dev-bypass` | critical | other | A compose service publishes a port on all interfaces (short/long syntax, wildcard or non-loopback host IP, ranges, `network_mode: host`) **while** a dev/auth-bypass flag is enabled in the same file; the diff must touch the port or flag line; anchored at the port line with the flag named | `ports: ["8080:8080"]` + `DEV_IDENTITY: "true"` |
 | `http/unbounded-request-body` | warning | resource-leak | An HTTP body is read into memory with no size limit — Go `io.ReadAll` on `.Body` (AST-level; `http.MaxBytesReader`/`io.LimitReader` suppress, including removal of an existing bound), Rust `to_bytes`/`collect`/`read_to_end`, Python `get_data`/`body()`/`read()`, JS `getRawBody`, `limit: Infinity`, unguarded data-event accumulation. Plain `express.json()` stays silent (100kb default bound) | `data, err := io.ReadAll(r.Body)` |
