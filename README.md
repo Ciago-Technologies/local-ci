@@ -28,7 +28,8 @@ LocalCI does two jobs, both before the push:
    them, with a concrete fix per difference. It is deliberately
    **not** an `act`-style pipeline runner: don't run all of CI
    locally, find the difference.
-2. **Code review.** `localci review` reviews your diff on your
+2. **Pre-push code review.** Before anyone else sees the PR,
+   `localci review` reviews your diff on your
    machine — deterministic rules, your project's linters,
    cross-file checks against a local repo index, then a model
    pass (local Ollama or your own key) whose findings must cite
@@ -48,7 +49,7 @@ localci capture -o local.json     # on your laptop
 localci capture -o ci.json        # in CI
 localci diff local.json ci.json   # exit 1 when they differ
 
-# 2. Review the change before you push.
+# 2. Pre-push review: catch it before the PR exists.
 localci review                    # working-tree changes
 localci review --staged           # staged only
 localci review --no-model         # deterministic layer only, offline
@@ -142,7 +143,7 @@ needs a Linux Docker host (Docker Desktop/WSL) — running
 containers natively on Windows is not supported, and a
 non-Linux fingerprint is refused by `run` with a clear error.
 
-## Code review — before you push
+## Pre-push code review
 
 `localci review` is an auto code reviewer that runs on your
 laptop before the push, and posts inline comments on PRs/MRs
