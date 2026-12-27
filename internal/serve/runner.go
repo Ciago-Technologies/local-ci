@@ -12,6 +12,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/Ciago-Technologies/local-ci/internal/gitx"
 	"github.com/Ciago-Technologies/local-ci/internal/review"
 )
 
@@ -73,6 +74,22 @@ func (r *runner) posterForMR(job Job, mr *MRInfo, workDir string) *review.PRPost
 	return p
 }
 
+// validSHA reports whether s is a full commit id (SHA-1 or
+// SHA-256 repos). MR diff refs come from the platform API and
+// are used as git operands (checkout, diff ranges): anything
+// else (option-shaped, ref-shaped) is refused before git runs.
+func validSHA(s string) bool {
+	if len(s) != 40 && len(s) != 64 {
+		return false
+	}
+	for _, r := range s {
+		if !(r >= '0' && r <= '9' || r >= 'a' && r <= 'f' || r >= 'A' && r <= 'F') {
+			return false
+		}
+	}
+	return true
+}
+
 // RunReviewJob executes one MR review job end to end.
 func (r *runner) RunReviewJob(ctx context.Context, job Job) error {
 	ctx, cancel := context.WithTimeout(ctx, r.cfg.reviewTimeout)
@@ -91,6 +108,9 @@ func (r *runner) RunReviewJob(ctx context.Context, job Job) error {
 	}
 	if mr.BaseSHA == "" || mr.HeadSHA == "" {
 		return fmt.Errorf("MR %d has no diff refs yet", job.MRIID)
+	}
+	if !validSHA(mr.BaseSHA) || !validSHA(mr.HeadSHA) || (mr.StartSHA != "" && !validSHA(mr.StartSHA)) {
+		return fmt.Errorf("MR %d has invalid diff ref SHAs", job.MRIID)
 	}
 	work, err := r.prepareWorktree(ctx, proj, mr.HeadSHA)
 	if err != nil {
@@ -492,6 +512,9 @@ func (r *runner) notifyFailure(ctx context.Context, job Job, headSHA string, cau
 // checks out headSHA. The working copy persists across jobs so
 // the repo index stays warm.
 func (r *runner) prepareWorktree(ctx context.Context, proj ProjectConfig, headSHA string) (string, error) {
+	if !validSHA(headSHA) {
+		return "", fmt.Errorf("invalid head SHA %q", headSHA)
+	}
 	mirror := r.store.mirrorDir(proj.Path)
 	work := r.store.workDir(proj.Path)
 	cloneURL := r.cfg.CloneURL(proj)
@@ -499,16 +522,16 @@ func (r *runner) prepareWorktree(ctx context.Context, proj ProjectConfig, headSH
 		if err := os.MkdirAll(filepath.Dir(mirror), 0o700); err != nil {
 			return "", err
 		}
-		if err := r.git(ctx, "", "clone", "--mirror", "--quiet", cloneURL, mirror); err != nil {
+		if err := r.gitAuth(ctx, "", r.cfg.cloneAuthAllowed(cloneURL), "clone", "--mirror", "--quiet", "--end-of-options", cloneURL, mirror); err != nil {
 			return "", fmt.Errorf("cloning mirror: %w", err)
 		}
 	} else {
-		if err := r.git(ctx, mirror, "fetch", "--prune", "--quiet", "origin"); err != nil {
+		if err := r.gitAuth(ctx, mirror, r.cfg.cloneAuthAllowed(cloneURL), "fetch", "--prune", "--quiet", "origin"); err != nil {
 			return "", fmt.Errorf("fetching mirror: %w", err)
 		}
 	}
 	if _, err := os.Stat(filepath.Join(work, ".git")); err != nil {
-		if err := r.git(ctx, "", "clone", "--quiet", mirror, work); err != nil {
+		if err := r.git(ctx, "", "clone", "--quiet", "--end-of-options", mirror, work); err != nil {
 			return "", fmt.Errorf("cloning worktree: %w", err)
 		}
 	} else {
@@ -525,18 +548,21 @@ func (r *runner) prepareWorktree(ctx context.Context, proj ProjectConfig, headSH
 	return work, nil
 }
 
-// git runs git with a scrubbed environment. The GitLab token is
-// passed via a per-invocation extraHeader for HTTPS remotes —
-// never persisted in git config, never logged.
+// git runs git with the shared gitx hardening and a scrubbed
+// environment, without credentials.
 func (r *runner) git(ctx context.Context, dir string, args ...string) error {
+	return r.gitAuth(ctx, dir, false, args...)
+}
+
+// gitAuth is git with optional GitLab token auth. The token is
+// passed via environment config (GIT_CONFIG_*), never in argv
+// (visible in `ps`), never persisted in git config, never
+// logged — and only when auth is true, which callers set only
+// for https remotes on the configured GitLab host.
+func (r *runner) gitAuth(ctx context.Context, dir string, auth bool, args ...string) error {
 	gctx, cancel := context.WithTimeout(ctx, 3*time.Minute)
 	defer cancel()
-	full := []string{"-c", "protocol.ext.allow=never"}
-	if strings.HasPrefix(r.cfg.GitLab.WebBase, "https://") && r.cfg.gitlabToken != "" {
-		basic := base64.StdEncoding.EncodeToString([]byte("oauth2:" + r.cfg.gitlabToken))
-		full = append(full, "-c", "http.extraHeader=Authorization: Basic "+basic)
-	}
-	full = append(full, args...)
+	full := gitx.Args(dir, args...)
 	cmd := exec.CommandContext(gctx, "git", full...)
 	cmd.Dir = dir
 	cmd.Env = []string{
@@ -544,6 +570,14 @@ func (r *runner) git(ctx context.Context, dir string, args ...string) error {
 		"HOME=" + os.Getenv("HOME"),
 		"GIT_TERMINAL_PROMPT=0",
 		"GIT_CONFIG_NOSYSTEM=1",
+	}
+	if auth && r.cfg.gitlabToken != "" {
+		basic := base64.StdEncoding.EncodeToString([]byte("oauth2:" + r.cfg.gitlabToken))
+		cmd.Env = append(cmd.Env,
+			"GIT_CONFIG_COUNT=1",
+			"GIT_CONFIG_KEY_0=http.extraHeader",
+			"GIT_CONFIG_VALUE_0=Authorization: Basic "+basic,
+		)
 	}
 	out, err := cmd.CombinedOutput()
 	if err != nil {
@@ -554,14 +588,13 @@ func (r *runner) git(ctx context.Context, dir string, args ...string) error {
 
 // gitLogMessages returns bounded commit messages base..head.
 func gitLogMessages(ctx context.Context, dir, base, head string) ([]string, error) {
-	if base == "" || head == "" {
-		return nil, fmt.Errorf("missing refs")
+	if !validSHA(base) || !validSHA(head) {
+		return nil, fmt.Errorf("invalid refs")
 	}
 	gctx, cancel := context.WithTimeout(ctx, 30*time.Second)
 	defer cancel()
-	cmd := exec.CommandContext(gctx, "git", "log", "--format=%B%x1e", "--end-of-options", base+".."+head)
-	cmd.Dir = dir
-	cmd.Env = []string{"PATH=" + os.Getenv("PATH"), "HOME=" + os.Getenv("HOME"), "GIT_TERMINAL_PROMPT=0"}
+	cmd := exec.CommandContext(gctx, "git", gitx.Args(dir, "log", "--format=%B%x1e", "--end-of-options", base+".."+head)...)
+	cmd.Env = []string{"PATH=" + os.Getenv("PATH"), "HOME=" + os.Getenv("HOME"), "GIT_TERMINAL_PROMPT=0", "GIT_CONFIG_NOSYSTEM=1"}
 	out, err := cmd.Output()
 	if err != nil {
 		return nil, err

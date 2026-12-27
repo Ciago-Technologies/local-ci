@@ -584,18 +584,46 @@ func LoadIndex(dir string) (*Index, error) {
 // path (rename itself replaces a symlink at the destination
 // rather than following it).
 func writeIndexFile(path string, data []byte) error {
-	tmp := path + ".tmp"
-	if info, err := os.Lstat(tmp); err == nil && info.Mode()&os.ModeSymlink != 0 {
-		_ = os.Remove(tmp)
-	}
-	if err := os.WriteFile(tmp, data, 0o644); err != nil {
+	// Unpredictable temp name (a planted symlink at a predictable
+	// name must not redirect the write); index holds code
+	// snippets, so owner-only.
+	tmpFile, err := os.CreateTemp(filepath.Dir(path), ".index-tmp-*")
+	if err != nil {
 		return err
 	}
-	if err := os.Rename(tmp, path); err != nil {
-		_ = os.Remove(tmp)
+	tmp := tmpFile.Name()
+	defer os.Remove(tmp)
+	if _, err := tmpFile.Write(data); err != nil {
+		_ = tmpFile.Close()
 		return err
 	}
-	return nil
+	if err := tmpFile.Chmod(0o600); err != nil {
+		_ = tmpFile.Close()
+		return err
+	}
+	if err := tmpFile.Close(); err != nil {
+		return err
+	}
+	return os.Rename(tmp, path)
+}
+
+// RemoveIndexDir deletes the repo index for a rebuild, refusing
+// symlinked .localci/index components (a planted symlink must
+// not turn `localci index --rebuild` into a recursive delete
+// outside the repo). A symlinked final component is unlinked
+// itself, never followed.
+func RemoveIndexDir(dir string) error {
+	target := IndexDir(dir)
+	if symlinkComponent(dir, ".localci") {
+		return errSymlink
+	}
+	if info, err := os.Lstat(target); err == nil && info.Mode()&os.ModeSymlink != 0 {
+		return os.Remove(target)
+	}
+	if symlinkComponent(dir, ".localci/index") {
+		return errSymlink
+	}
+	return os.RemoveAll(target)
 }
 
 // Save persists the index (and embeddings when present).

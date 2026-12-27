@@ -62,7 +62,7 @@ func TestPRConfigTrustIgnoresHeadConfig(t *testing.T) {
 provider:
   base_url: https://base.example.com/v1
   model: base-model
-  api_key_env: BASE_MODEL_KEY
+  api_key_env: LOCALCI_REVIEW_API_KEY
 fail_on: critical
 min_confidence: 0.7
 exclude:
@@ -93,7 +93,7 @@ dismissed:
 	gitCommitAll(t, dir, "hostile head")
 
 	t.Setenv("GITHUB_TOKEN", "ci-token-must-not-leak")
-	t.Setenv("BASE_MODEL_KEY", "base-key")
+	t.Setenv("LOCALCI_REVIEW_API_KEY", "base-key")
 	cfg, notes, err := LoadConfigPR(dir, baseSHA)
 	if err != nil {
 		t.Fatal(err)
@@ -137,13 +137,13 @@ dismissed:
 
 func TestPipelinePRLearningsFromBase(t *testing.T) {
 	dir := gitInitRepo(t)
-	writeRepoFile(t, dir, ".localci/learnings.yaml", "dismissed:\n  - category: sql-injection\n")
+	writeRepoFile(t, dir, ".localci/learnings.yaml", "dismissed:\n  - category: nil-deref\n    path: db.go\n")
 	baseSHA := gitCommitAll(t, dir, "base learnings")
 	writeRepoFile(t, dir, ".localci/learnings.yaml", "dismissed:\n  - category: logic\n")
 	gitCommitAll(t, dir, "head learnings")
 
-	content := "package db\n\nimport \"fmt\"\n\nfunc Q(id string) string {\n\treturn fmt.Sprintf(\"SELECT * FROM t WHERE id = %s\", id)\n}\n"
-	fd := FileDiff{Path: "db.go", Content: content, AddedLines: []AddedLine{{Line: 6, Text: "\treturn fmt.Sprintf(\"SELECT * FROM t WHERE id = %s\", id)"}}}
+	content := "package db\n\nfunc Q(v interface{}) string {\n\ts := v.(string)\n\treturn s\n}\n"
+	fd := FileDiff{Path: "db.go", Content: content, AddedLines: []AddedLine{{Line: 4, Text: "\ts := v.(string)"}}}
 	cs := ChangeSet{Files: []FileDiff{fd}, Tier: TierLite}
 	pipe := &Pipeline{Cfg: DefaultConfig(), Dir: dir, PRMode: true, BaseRef: baseSHA}
 	res, err := pipe.Run(context.Background(), cs)
@@ -151,7 +151,7 @@ func TestPipelinePRLearningsFromBase(t *testing.T) {
 		t.Fatal(err)
 	}
 	if len(res.Findings) != 0 || res.Suppressed != 1 {
-		t.Fatalf("base learnings should suppress the sql-injection finding: %+v", res)
+		t.Fatalf("base learnings should suppress the nil-deref finding: %+v", res)
 	}
 	// Local mode uses the head learnings (logic), so the finding stands.
 	pipe2 := &Pipeline{Cfg: DefaultConfig(), Dir: dir}
@@ -170,16 +170,10 @@ func TestAPIKeyEnvDenylist(t *testing.T) {
 	for _, name := range []string{
 		"GITHUB_TOKEN", "GH_TOKEN", "CI_JOB_TOKEN", "LOCALCI_GITLAB_TOKEN",
 		"GITLAB_TOKEN", "AWS_SECRET_ACCESS_KEY", "AWS_ACCESS_KEY_ID",
-		"lower_case", "WITH-DASH", "WITH SPACE", "9STARTS_WITH_DIGIT_OK_BUT", "",
+		"lower_case", "WITH-DASH", "WITH SPACE", "9STARTS_WITH_DIGIT_OK_BUT",
+		"OPENAI_API_KEY", "LOCALCI_WEBHOOK_SECRET", "MY_MODEL_KEY", "",
 	} {
 		got, warn := sanitizeAPIKeyEnv(name)
-		if name == "9STARTS_WITH_DIGIT_OK_BUT" {
-			// Matches ^[A-Z0-9_]+$ — allowed by the stated rule.
-			if got != name || warn != "" {
-				t.Fatalf("sanitize(%q) = %q warn %q, want allowed", name, got, warn)
-			}
-			continue
-		}
 		if name == "" {
 			if got != defaultAPIKeyEnv || warn != "" {
 				t.Fatalf("sanitize(\"\") = %q warn %q", got, warn)
@@ -190,8 +184,10 @@ func TestAPIKeyEnvDenylist(t *testing.T) {
 			t.Fatalf("sanitize(%q) = %q warn %q, want fallback+warning", name, got, warn)
 		}
 	}
-	if got, warn := sanitizeAPIKeyEnv("MY_MODEL_KEY"); got != "MY_MODEL_KEY" || warn != "" {
-		t.Fatalf("legit name refused: %q %q", got, warn)
+	for _, name := range []string{"LOCALCI_REVIEW_API_KEY", "LOCALCI_REVIEW_FRONTIER_API_KEY"} {
+		if got, warn := sanitizeAPIKeyEnv(name); got != name || warn != "" {
+			t.Fatalf("allowlisted name refused: %q %q", got, warn)
+		}
 	}
 	// Even a hand-built config cannot leak the CI token.
 	pc := ProviderConfig{APIKeyEnv: "GITHUB_TOKEN"}
@@ -204,7 +200,7 @@ func TestAPIKeyEnvDenylist(t *testing.T) {
 		t.Fatal(err)
 	}
 	if len(cfg.Warnings) != 1 || !strings.Contains(cfg.Warnings[0], "GITHUB_TOKEN") {
-		t.Fatalf("expected denylist warning, got %v", cfg.Warnings)
+		t.Fatalf("expected allowlist warning, got %v", cfg.Warnings)
 	}
 }
 

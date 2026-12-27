@@ -20,6 +20,7 @@ import (
 
 	"github.com/Ciago-Technologies/local-ci/internal/container"
 	"github.com/Ciago-Technologies/local-ci/internal/fingerprint"
+	"github.com/Ciago-Technologies/local-ci/internal/gitx"
 )
 
 // CacheEntry is the stored outcome of one job run.
@@ -61,6 +62,23 @@ type keyMaterial struct {
 	Inputs          map[string]string `json:"inputs,omitempty"`
 	EnvHashes       []string          `json:"env_hashes,omitempty"`
 	Services        []string          `json:"services,omitempty"`
+	// WorkDir/Shell/ServiceDetail close key-omission holes: the
+	// same command in a different working directory or shell, or
+	// against a differently-named/configured service, is a
+	// different run and must not replay another run's outcome.
+	// omitempty keeps pre-existing key material byte-identical
+	// when they are unset (contract note in docs/CONTRACTS.md).
+	WorkDir       string   `json:"workdir,omitempty"`
+	Shell         string   `json:"shell,omitempty"`
+	ServiceDetail []string `json:"service_detail,omitempty"`
+}
+
+// KeyContext carries the extra key material beyond the original
+// CacheKeyWithEnv inputs.
+type KeyContext struct {
+	WorkDir       string
+	Shell         string
+	ServiceDetail []string
 }
 
 // CacheKey derives the cache key for a job run. See
@@ -86,6 +104,12 @@ func CacheKey(fingerprintHash, job string, command []string, script bool, image 
 // order and omitempty rules here are contract: changing them
 // changes every cache key.
 func KeyMaterialJSON(fingerprintHash, job string, command []string, script bool, image string, inputs map[string]string, envHashes, services []string) (string, error) {
+	return KeyMaterialJSONWithContext(fingerprintHash, job, command, script, image, inputs, envHashes, services, KeyContext{})
+}
+
+// KeyMaterialJSONWithContext is KeyMaterialJSON plus workdir,
+// shell and service detail (name+env+ports+health) in the key.
+func KeyMaterialJSONWithContext(fingerprintHash, job string, command []string, script bool, image string, inputs map[string]string, envHashes, services []string, kc KeyContext) (string, error) {
 	data, err := json.Marshal(keyMaterial{
 		FingerprintHash: fingerprintHash,
 		Job:             job,
@@ -95,6 +119,9 @@ func KeyMaterialJSON(fingerprintHash, job string, command []string, script bool,
 		Inputs:          inputs,
 		EnvHashes:       sortedCopy(envHashes),
 		Services:        sortedCopy(services),
+		WorkDir:         kc.WorkDir,
+		Shell:           kc.Shell,
+		ServiceDetail:   sortedCopy(kc.ServiceDetail),
 	})
 	if err != nil {
 		return "", err
@@ -103,7 +130,12 @@ func KeyMaterialJSON(fingerprintHash, job string, command []string, script bool,
 }
 
 func CacheKeyWithEnv(fingerprintHash, job string, command []string, script bool, image string, inputs map[string]string, envHashes, services []string) (string, error) {
-	material, err := KeyMaterialJSON(fingerprintHash, job, command, script, image, inputs, envHashes, services)
+	return CacheKeyWithContext(fingerprintHash, job, command, script, image, inputs, envHashes, services, KeyContext{})
+}
+
+// CacheKeyWithContext is CacheKeyWithEnv plus KeyContext material.
+func CacheKeyWithContext(fingerprintHash, job string, command []string, script bool, image string, inputs map[string]string, envHashes, services []string, kc KeyContext) (string, error) {
+	material, err := KeyMaterialJSONWithContext(fingerprintHash, job, command, script, image, inputs, envHashes, services, kc)
 	if err != nil {
 		return "", err
 	}
@@ -217,6 +249,25 @@ func ServiceEntries(services []string) []string {
 		}
 		seen[entry] = true
 		out = append(out, entry)
+	}
+	sort.Strings(out)
+	return out
+}
+
+// ServiceKeyDetail renders service specs as cache-key detail:
+// name=image plus hashed env assignments, ports and health
+// command. Two runs whose services differ only by name or env
+// (e.g. POSTGRES_PASSWORD, or db vs cache hostname) must not
+// share a cache entry. Env values are hashed, never stored.
+func ServiceKeyDetail(specs []container.ServiceSpec) []string {
+	var out []string
+	for _, spec := range specs {
+		health := sha256.Sum256([]byte(spec.HealthCmd))
+		out = append(out, fmt.Sprintf("%s=%s|env=%s|ports=%s|health=%s",
+			spec.Name, spec.Image,
+			strings.Join(EnvKeyHashes(spec.Env), ","),
+			strings.Join(sortedCopy(spec.Ports), ","),
+			hex.EncodeToString(health[:8])))
 	}
 	sort.Strings(out)
 	return out
@@ -409,7 +460,7 @@ func gitTreeFiles(absDir string) (files []string, ok bool) {
 func gitOutput(dir string, args ...string) ([]byte, error) {
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
-	full := append([]string{"-C", dir, "-c", "core.fsmonitor=", "-c", "credential.helper="}, args...)
+	full := gitx.Args(dir, args...)
 	cmd := exec.CommandContext(ctx, "git", full...)
 	cmd.Env = scrubbedGitEnv()
 	cmd.WaitDelay = 2 * time.Second
@@ -755,6 +806,13 @@ func CacheGet(cacheDir, key string) (entry *CacheEntry, log string, found bool, 
 	if !validCacheKey(key) {
 		return nil, "", false, fmt.Errorf("invalid cache key %q", key)
 	}
+	if err := checkLocalciSymlinks(cacheDir); err != nil {
+		return nil, "", false, err
+	}
+	if info, err := os.Lstat(entryDir(cacheDir, key)); err == nil && info.Mode()&os.ModeSymlink != 0 {
+		_ = os.Remove(entryDir(cacheDir, key)) // planted link: unlink, never follow
+		return nil, "", false, nil
+	}
 	if _, err := os.Stat(entryDir(cacheDir, key)); err != nil {
 		if os.IsNotExist(err) {
 			return nil, "", false, nil
@@ -777,7 +835,7 @@ func CacheGet(cacheDir, key string) (entry *CacheEntry, log string, found bool, 
 	if ok, verr := verifyEntryDir(entryDir(cacheDir, key), e); verr != nil {
 		return nil, "", false, verr
 	} else if !ok {
-		_ = os.RemoveAll(entryDir(cacheDir, key))
+		_ = removeAllState(entryDir(cacheDir, key))
 		return nil, "", false, nil
 	}
 	logData, _ := os.ReadFile(filepath.Join(entryDir(cacheDir, key), "log.txt"))
@@ -814,7 +872,7 @@ func CachePut(cacheDir string, entry CacheEntry, log string, artifactsDir string
 // skipped. The stored log is capped at MaxCacheLogBytes (tail).
 func CachePutWithReport(cacheDir string, entry CacheEntry, log string, artifactsDir string) (skipped []string, err error) {
 	return cachePut(cacheDir, entry, artifactsDir, func(tmp string) error {
-		return os.WriteFile(filepath.Join(tmp, "log.txt"), []byte(capLogTail(log, MaxCacheLogBytes)), 0o644)
+		return os.WriteFile(filepath.Join(tmp, "log.txt"), []byte(capLogTail(log, MaxCacheLogBytes)), 0o600)
 	})
 }
 
@@ -840,14 +898,14 @@ func cachePut(cacheDir string, entry CacheEntry, artifactsDir string, writeLog f
 			return nil, fmt.Errorf("cache artifacts path %s is not a directory", artifactsDir)
 		}
 	}
-	if err := os.MkdirAll(cacheDir, 0o755); err != nil {
+	if err := ensureStateDir(cacheDir); err != nil {
 		return nil, err
 	}
 	tmp, err := os.MkdirTemp(cacheDir, ".tmp-")
 	if err != nil {
 		return nil, err
 	}
-	defer os.RemoveAll(tmp)
+	defer func() { _ = removeAllState(tmp) }()
 
 	var skipped []string
 	if artifactsDir != "" {
@@ -870,7 +928,7 @@ func cachePut(cacheDir string, entry CacheEntry, artifactsDir string, writeLog f
 	}
 	// result.json goes last: an entry without it is visibly
 	// partial, never mistaken for a complete outcome.
-	if err := writeFileSync(filepath.Join(tmp, "result.json"), append(data, '\n'), 0o644); err != nil {
+	if err := writeFileSync(filepath.Join(tmp, "result.json"), append(data, '\n'), 0o600); err != nil {
 		return nil, err
 	}
 	// J2: sign when a signing key is configured (no key = unsigned,
@@ -879,6 +937,9 @@ func cachePut(cacheDir string, entry CacheEntry, artifactsDir string, writeLog f
 		return nil, err
 	}
 	final := entryDir(cacheDir, entry.Key)
+	if info, err := os.Lstat(final); err == nil && info.Mode()&os.ModeSymlink != 0 {
+		_ = os.Remove(final) // planted link: unlink, never follow
+	}
 	if _, err := os.Stat(final); err == nil {
 		backup := filepath.Join(cacheDir, ".old-"+randomHex(8))
 		if err := os.Rename(final, backup); err != nil {
@@ -888,7 +949,7 @@ func cachePut(cacheDir string, entry CacheEntry, artifactsDir string, writeLog f
 			_ = os.Rename(backup, final) // best-effort restore
 			return nil, err
 		}
-		_ = os.RemoveAll(backup)
+		_ = removeAllState(backup)
 	} else if err := os.Rename(tmp, final); err != nil {
 		return nil, err
 	}
@@ -931,7 +992,7 @@ func writeCappedLogFile(srcPath, dstPath string) error {
 	if err != nil {
 		return err
 	}
-	dst, err := os.OpenFile(dstPath, os.O_WRONLY|os.O_CREATE|os.O_TRUNC, 0o644)
+	dst, err := os.OpenFile(dstPath, os.O_WRONLY|os.O_CREATE|os.O_TRUNC, 0o600)
 	if err != nil {
 		return err
 	}
@@ -982,18 +1043,69 @@ func EntryHasArtifacts(cacheDir string, entry *CacheEntry) bool {
 // else in the directory.
 const artifactsMarker = ".localci-artifacts-manifest.json"
 
+// artifactsManifest records exactly which files a restore
+// placed in the destination, with their content hashes. The
+// hashes are the deletion proof for the next restore: a file is
+// removed only when its current content still hashes to the
+// recorded value (i.e. it is the unmodified file the previous
+// restore placed). A manifest planted in the destination can
+// therefore never cause deletion of files LocalCI did not
+// restore, and a user-edited restored file is kept. Legacy
+// manifests (bare path list, no hashes) prove nothing, so no
+// deletion happens from them.
 type artifactsManifest struct {
-	Files []string `json:"files"`
+	Files  []artifactsManifestFile `json:"files"`
+	Legacy []string                `json:"-"`
+}
+
+type artifactsManifestFile struct {
+	Path   string `json:"path"`
+	SHA256 string `json:"sha256"`
+}
+
+func (m *artifactsManifest) UnmarshalJSON(data []byte) error {
+	var raw struct {
+		Files json.RawMessage `json:"files"`
+	}
+	if err := json.Unmarshal(data, &raw); err != nil {
+		return err
+	}
+	if len(raw.Files) == 0 {
+		return nil
+	}
+	if err := json.Unmarshal(raw.Files, &m.Files); err == nil {
+		return nil
+	}
+	return json.Unmarshal(raw.Files, &m.Legacy)
 }
 
 // CacheRestoreArtifacts copies a hit entry's stored artifacts
 // into destDir with a clean, manifest-based restore: files a
-// previous restore placed there that the new entry does not
-// contain are removed first, then the entry's files are
-// copied. Returns false when the entry stored no artifacts.
+// previous restore provably placed there (hash match) that the
+// new entry does not contain are removed first, then the
+// entry's files are copied. Returns false when the entry stored
+// no artifacts. Refuses a symlinked destination root or marker,
+// symlinked .localci state components, and destinations inside
+// .git/.github (restored artifacts must never rewrite VCS or
+// workflow configuration).
 func CacheRestoreArtifacts(cacheDir, key, destDir string) (bool, error) {
 	if !validCacheKey(key) {
 		return false, fmt.Errorf("invalid cache key %q", key)
+	}
+	absDest, err := filepath.Abs(destDir)
+	if err != nil {
+		return false, err
+	}
+	for _, part := range strings.Split(absDest, string(filepath.Separator)) {
+		if part == ".git" || part == ".github" {
+			return false, fmt.Errorf("refusing to restore artifacts into %s: destinations inside .git/.github are not allowed", destDir)
+		}
+	}
+	if err := checkLocalciSymlinks(destDir); err != nil {
+		return false, err
+	}
+	if info, err := os.Lstat(destDir); err == nil && info.Mode()&os.ModeSymlink != 0 {
+		return false, fmt.Errorf("refusing to restore artifacts into symlinked destination %s", destDir)
 	}
 	entry, _, found, err := CacheGet(cacheDir, key)
 	if err != nil {
@@ -1006,6 +1118,14 @@ func CacheRestoreArtifacts(cacheDir, key, destDir string) (bool, error) {
 	if err := os.MkdirAll(destDir, 0o755); err != nil {
 		return false, err
 	}
+	// Re-check after MkdirAll (a racing plant must not win).
+	if info, err := os.Lstat(destDir); err != nil || info.Mode()&os.ModeSymlink != 0 {
+		return false, fmt.Errorf("refusing to restore artifacts into symlinked destination %s", destDir)
+	}
+	markerPath := filepath.Join(destDir, artifactsMarker)
+	if info, err := os.Lstat(markerPath); err == nil && info.Mode()&os.ModeSymlink != 0 {
+		return false, fmt.Errorf("refusing to restore artifacts: marker %s is a symlink", markerPath)
+	}
 	newFiles := entry.ArtifactFiles
 	if newFiles == nil {
 		// Legacy entry: manifest is whatever the artifacts
@@ -1016,11 +1136,14 @@ func CacheRestoreArtifacts(cacheDir, key, destDir string) (bool, error) {
 	for _, f := range newFiles {
 		newSet[f] = true
 	}
-	// Remove files the previous restore placed that this
-	// entry does not contain.
+	// Remove only files the previous restore provably placed
+	// (recorded hash still matches current content) that this
+	// entry does not contain. Legacy manifests carry no hashes
+	// and cause no deletions.
 	if prev, err := readArtifactsManifest(destDir); err == nil {
-		for _, f := range prev {
-			if newSet[f] || f == artifactsMarker {
+		for _, pf := range prev.Files {
+			f := pf.Path
+			if newSet[f] || f == artifactsMarker || pf.SHA256 == "" {
 				continue
 			}
 			target, err := safeJoin(destDir, f)
@@ -1030,6 +1153,14 @@ func CacheRestoreArtifacts(cacheDir, key, destDir string) (bool, error) {
 			if symlinkUnder(destDir, f) {
 				continue // never delete through a symlink
 			}
+			info, err := os.Lstat(target)
+			if err != nil || !info.Mode().IsRegular() {
+				continue
+			}
+			h, err := HashFile(target)
+			if err != nil || h != pf.SHA256 {
+				continue // not proven ours (planted or edited): keep
+			}
 			_ = os.Remove(target)
 		}
 	}
@@ -1037,26 +1168,60 @@ func CacheRestoreArtifacts(cacheDir, key, destDir string) (bool, error) {
 	if err != nil {
 		return false, err
 	}
-	manifest, err := json.Marshal(artifactsManifest{Files: copied})
+	manifest := artifactsManifest{}
+	for _, f := range copied {
+		h, err := HashFile(filepath.Join(destDir, filepath.FromSlash(f)))
+		if err != nil {
+			return false, err
+		}
+		manifest.Files = append(manifest.Files, artifactsManifestFile{Path: f, SHA256: h})
+	}
+	if manifest.Files == nil {
+		manifest.Files = []artifactsManifestFile{}
+	}
+	data, err := json.Marshal(manifest)
 	if err != nil {
 		return false, err
 	}
-	if err := os.WriteFile(filepath.Join(destDir, artifactsMarker), append(manifest, '\n'), 0o644); err != nil {
+	// Atomic marker write via an unpredictable temp file.
+	tmpFile, err := os.CreateTemp(destDir, ".localci-marker-*")
+	if err != nil {
+		return false, err
+	}
+	tmpName := tmpFile.Name()
+	defer os.Remove(tmpName)
+	if _, err := tmpFile.Write(append(data, '\n')); err != nil {
+		_ = tmpFile.Close()
+		return false, err
+	}
+	if err := tmpFile.Close(); err != nil {
+		return false, err
+	}
+	if err := os.Rename(tmpName, markerPath); err != nil {
 		return false, err
 	}
 	return true, nil
 }
 
-func readArtifactsManifest(destDir string) ([]string, error) {
-	data, err := os.ReadFile(filepath.Join(destDir, artifactsMarker))
-	if err != nil {
-		return nil, err
-	}
+func readArtifactsManifest(destDir string) (artifactsManifest, error) {
 	var m artifactsManifest
-	if err := json.Unmarshal(data, &m); err != nil {
-		return nil, err
+	markerPath := filepath.Join(destDir, artifactsMarker)
+	if info, err := os.Lstat(markerPath); err != nil {
+		return m, err
+	} else if info.Mode()&os.ModeSymlink != 0 {
+		return m, fmt.Errorf("artifacts marker is a symlink")
 	}
-	return m.Files, nil
+	data, err := os.ReadFile(markerPath)
+	if err != nil {
+		return m, err
+	}
+	if len(data) > 4<<20 {
+		return m, fmt.Errorf("artifacts manifest too large")
+	}
+	if err := json.Unmarshal(data, &m); err != nil {
+		return m, err
+	}
+	return m, nil
 }
 
 func listTreeFiles(root string) ([]string, error) {
@@ -1140,28 +1305,24 @@ func copyFileStream(srcPath, dstPath string, perm os.FileMode) error {
 		return err
 	}
 	defer in.Close()
-	tmp := dstPath + ".localci-tmp"
-	if info, err := os.Lstat(tmp); err == nil && info.Mode()&os.ModeSymlink != 0 {
-		_ = os.Remove(tmp)
-	}
-	out, err := os.OpenFile(tmp, os.O_WRONLY|os.O_CREATE|os.O_TRUNC, perm)
+	out, err := os.CreateTemp(filepath.Dir(dstPath), ".localci-tmp-*")
 	if err != nil {
 		return err
 	}
+	tmp := out.Name()
+	defer os.Remove(tmp)
 	if _, err := io.Copy(out, in); err != nil {
 		_ = out.Close()
-		_ = os.Remove(tmp)
+		return err
+	}
+	if err := out.Chmod(perm); err != nil {
+		_ = out.Close()
 		return err
 	}
 	if err := out.Close(); err != nil {
-		_ = os.Remove(tmp)
 		return err
 	}
-	if err := os.Rename(tmp, dstPath); err != nil {
-		_ = os.Remove(tmp)
-		return err
-	}
-	return nil
+	return os.Rename(tmp, dstPath)
 }
 
 // CacheEntryInfo is one row of `localci cache list`. Corrupt
@@ -1178,6 +1339,9 @@ type CacheEntryInfo struct {
 // CacheList returns all entries, valid ones newest first, then
 // corrupt/partial directories by name.
 func CacheList(cacheDir string) ([]CacheEntryInfo, error) {
+	if err := checkLocalciSymlinks(cacheDir); err != nil {
+		return nil, err
+	}
 	dirs, err := os.ReadDir(cacheDir)
 	if err != nil {
 		if os.IsNotExist(err) {
@@ -1238,6 +1402,9 @@ func dirSize(root string) int64 {
 // stored JSON, so a forged entry cannot redirect the delete.
 // Returns how many directories were removed.
 func CachePrune(cacheDir string, olderThan time.Duration, now time.Time) (int, error) {
+	if err := checkLocalciSymlinks(cacheDir); err != nil {
+		return 0, err
+	}
 	dirs, err := os.ReadDir(cacheDir)
 	if err != nil {
 		if os.IsNotExist(err) {
@@ -1247,12 +1414,22 @@ func CachePrune(cacheDir string, olderThan time.Duration, now time.Time) (int, e
 	}
 	removed := 0
 	for _, d := range dirs {
+		name := d.Name()
+		if d.Type()&os.ModeSymlink != 0 {
+			// Planted link with an entry/temp name: unlink it
+			// (never its target); other links are left alone.
+			if validCacheKey(name) || isTempEntryDir(name) {
+				if err := os.Remove(entryDir(cacheDir, name)); err == nil {
+					removed++
+				}
+			}
+			continue
+		}
 		if !d.IsDir() {
 			continue
 		}
-		name := d.Name()
 		if isTempEntryDir(name) {
-			if err := os.RemoveAll(entryDir(cacheDir, name)); err != nil {
+			if err := removeAllState(entryDir(cacheDir, name)); err != nil {
 				return removed, err
 			}
 			removed++
@@ -1270,7 +1447,7 @@ func CachePrune(cacheDir string, olderThan time.Duration, now time.Time) (int, e
 			remove = true
 		}
 		if remove {
-			if err := os.RemoveAll(entryDir(cacheDir, name)); err != nil {
+			if err := removeAllState(entryDir(cacheDir, name)); err != nil {
 				return removed, err
 			}
 			removed++

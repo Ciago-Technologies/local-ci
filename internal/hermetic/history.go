@@ -30,7 +30,10 @@ const maxHistoryLineBytes = 16 * 1024 * 1024
 // The append is fsynced before returning.
 func AppendHistory(dir string, rec RunRecord) error {
 	path := HistoryPath(dir)
-	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+	if err := ensureStateDir(filepath.Dir(path)); err != nil {
+		return err
+	}
+	if err := checkLocalciSymlinks(path); err != nil {
 		return err
 	}
 	rec = TrimRecordForHistory(rec)
@@ -38,11 +41,12 @@ func AppendHistory(dir string, rec RunRecord) error {
 	if err != nil {
 		return err
 	}
-	f, err := os.OpenFile(path, os.O_RDWR|os.O_APPEND|os.O_CREATE, 0o644)
+	f, err := os.OpenFile(path, os.O_RDWR|os.O_APPEND|os.O_CREATE, 0o600)
 	if err != nil {
 		return err
 	}
 	defer f.Close()
+	_ = f.Chmod(0o600) // history can name env vars/jobs: owner-only
 	if info, err := f.Stat(); err == nil && info.Size() > 0 {
 		last := make([]byte, 1)
 		if _, err := f.ReadAt(last, info.Size()-1); err == nil && last[0] != '\n' {

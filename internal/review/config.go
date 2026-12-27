@@ -50,31 +50,52 @@ type ProviderConfig struct {
 	// (LOCALCI_REVIEW_FRONTIER_API_KEY). Never read from YAML:
 	// config files stay committable.
 	apiKeyValue string
+	// apiKeyEnvOperator names a custom key env var chosen by the
+	// operator (serve config, or LOCALCI_REVIEW_API_KEY_ENV /
+	// LOCALCI_REVIEW_FRONTIER_API_KEY_ENV). It is never set from
+	// repo-committed YAML: a repo config may only name the two
+	// allowlisted LOCALCI_REVIEW_*_API_KEY variables, so it can
+	// never redirect an unrelated secret (OPENAI_API_KEY,
+	// LOCALCI_WEBHOOK_SECRET, a CI token, ...) to its base_url.
+	apiKeyEnvOperator string
 }
 
-var apiKeyEnvNameRe = regexp.MustCompile(`^[A-Z0-9_]+$`)
+// WithOperatorAPIKeyEnv returns a copy whose key env var was
+// chosen by the operator (e.g. the serve service's own config),
+// not by a repo-committed file. Only operator-controlled config
+// may name a custom variable; repo config is allowlist-only.
+func (p ProviderConfig) WithOperatorAPIKeyEnv(name string) ProviderConfig {
+	p.apiKeyEnvOperator = name
+	return p
+}
 
-// deniedAPIKeyEnvs are CI/platform credentials a repo-committed
-// config must never be able to name as the model API key: naming
-// one would send the CI token to whatever base_url the same
-// config specifies.
-var deniedAPIKeyEnvs = map[string]bool{
-	"GITHUB_TOKEN": true, "GH_TOKEN": true, "CI_JOB_TOKEN": true,
-	"LOCALCI_GITLAB_TOKEN": true, "GITLAB_TOKEN": true,
+var apiKeyEnvNameRe = regexp.MustCompile(`^[A-Z_][A-Z0-9_]*$`)
+
+// allowedRepoAPIKeyEnvs is the complete allowlist of env vars a
+// repo-committed config may name as the model API key. A denylist
+// cannot work here: any other name in the process environment
+// (OPENAI_API_KEY, LOCALCI_WEBHOOK_SECRET, AWS_*, CI tokens, ...)
+// would be sent to whatever base_url the same config specifies.
+// Custom names are an operator decision only (serve config or
+// LOCALCI_REVIEW_API_KEY_ENV), never a repo decision.
+var allowedRepoAPIKeyEnvs = map[string]bool{
+	"LOCALCI_REVIEW_API_KEY":          true,
+	"LOCALCI_REVIEW_FRONTIER_API_KEY": true,
 }
 
 const defaultAPIKeyEnv = "LOCALCI_REVIEW_API_KEY"
 
-// sanitizeAPIKeyEnv validates an api_key_env name. Denied or
-// malformed names fall back to LOCALCI_REVIEW_API_KEY; the second
-// return value is a human warning ("" when the name was fine).
+// sanitizeAPIKeyEnv validates a repo-config api_key_env name
+// against the allowlist. Anything else falls back to
+// LOCALCI_REVIEW_API_KEY; the second return value is a human
+// warning ("" when the name was fine).
 func sanitizeAPIKeyEnv(name string) (string, string) {
 	if name == "" {
 		return defaultAPIKeyEnv, ""
 	}
-	if deniedAPIKeyEnvs[name] || strings.HasPrefix(name, "AWS_") || !apiKeyEnvNameRe.MatchString(name) {
+	if !allowedRepoAPIKeyEnvs[name] {
 		return defaultAPIKeyEnv, fmt.Sprintf(
-			"api_key_env %q is not allowed (CI/platform credentials and malformed names are refused); using %s",
+			"api_key_env %q is not allowed from repo config (only LOCALCI_REVIEW_API_KEY and LOCALCI_REVIEW_FRONTIER_API_KEY may be named; a custom variable must be chosen by the operator via LOCALCI_REVIEW_API_KEY_ENV or the serve config); using %s",
 			name, defaultAPIKeyEnv)
 	}
 	return name, ""
@@ -82,11 +103,15 @@ func sanitizeAPIKeyEnv(name string) (string, string) {
 
 // APIKey resolves the provider's key from the environment. Keys are
 // never read from the config file itself, so configs stay committable.
-// The env name passes the denylist even for hand-built configs, so
-// a CI token can never be sent to a model endpoint.
+// A repo/hand-built config can only ever resolve an allowlisted
+// variable; a custom name is honoured only when the operator set
+// it through WithOperatorAPIKeyEnv / LOCALCI_REVIEW_API_KEY_ENV.
 func (p ProviderConfig) APIKey() string {
 	if p.apiKeyValue != "" {
 		return p.apiKeyValue
+	}
+	if p.apiKeyEnvOperator != "" && apiKeyEnvNameRe.MatchString(p.apiKeyEnvOperator) {
+		return os.Getenv(p.apiKeyEnvOperator)
 	}
 	env, _ := sanitizeAPIKeyEnv(p.APIKeyEnv)
 	return os.Getenv(env)
@@ -100,6 +125,9 @@ func (p ProviderConfig) APIKey() string {
 func ValidateProviderConfig(pc ProviderConfig) error {
 	if strings.TrimSpace(pc.Model) == "" {
 		return fmt.Errorf("provider model is empty")
+	}
+	if pc.apiKeyEnvOperator != "" && !apiKeyEnvNameRe.MatchString(pc.apiKeyEnvOperator) {
+		return fmt.Errorf("api_key_env %q is not a valid environment variable name", pc.apiKeyEnvOperator)
 	}
 	return validateProviderURL(pc.BaseURL)
 }
@@ -356,13 +384,30 @@ func parseConfig(data []byte, source string) (Config, error) {
 			cfg.Frontier.apiKeyValue = v
 		}
 	}
+	// Operator-chosen custom key variables (env is operator
+	// controlled, so these may name any variable, e.g.
+	// OPENAI_API_KEY; repo YAML may not — see sanitizeAPIKeyEnv).
+	if v := os.Getenv("LOCALCI_REVIEW_API_KEY_ENV"); v != "" {
+		if !apiKeyEnvNameRe.MatchString(v) {
+			return cfg, fmt.Errorf("LOCALCI_REVIEW_API_KEY_ENV %q is not a valid environment variable name", v)
+		}
+		cfg.Provider.apiKeyEnvOperator = v
+	}
+	if v := os.Getenv("LOCALCI_REVIEW_FRONTIER_API_KEY_ENV"); v != "" {
+		if !apiKeyEnvNameRe.MatchString(v) {
+			return cfg, fmt.Errorf("LOCALCI_REVIEW_FRONTIER_API_KEY_ENV %q is not a valid environment variable name", v)
+		}
+		if cfg.Frontier != nil {
+			cfg.Frontier.apiKeyEnvOperator = v
+		}
+	}
 	if cfg.Provider.BaseURL == "" {
 		cfg.Provider.BaseURL = "http://localhost:11434/v1"
 	}
 	if cfg.Provider.Model == "" {
 		cfg.Provider.Model = "qwen2.5-coder"
 	}
-	// api_key_env denylist (all modes).
+	// api_key_env allowlist (all modes).
 	if _, warn := sanitizeAPIKeyEnv(cfg.Provider.APIKeyEnv); warn != "" {
 		cfg.Warnings = append(cfg.Warnings, "provider: "+warn)
 	}

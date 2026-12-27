@@ -366,12 +366,25 @@ func ParseJUnitFile(path string) ([]TestResult, error) {
 // ParseJUnitFileEvidence is ParseJUnitFile with completeness
 // tracking.
 func ParseJUnitFileEvidence(path string) (TestEvidence, error) {
-	data, err := os.ReadFile(path)
+	f, err := os.Open(path)
+	if err != nil {
+		return TestEvidence{}, err
+	}
+	defer f.Close()
+	data, err := io.ReadAll(io.LimitReader(f, maxJUnitBytes+1))
+	if err != nil {
+		return TestEvidence{}, err
+	}
+	if err == nil && len(data) > maxJUnitBytes {
+		return TestEvidence{}, fmt.Errorf("JUnit file %s exceeds %d bytes", path, maxJUnitBytes)
+	}
 	if err != nil {
 		return TestEvidence{}, err
 	}
 	return ParseJUnitEvidence(data)
 }
+
+const maxJUnitBytes = 64 << 20
 
 // ParseJUnit parses JUnit XML bytes into test results.
 func ParseJUnit(data []byte) ([]TestResult, error) {
@@ -396,7 +409,10 @@ func ParseJUnit(data []byte) ([]TestResult, error) {
 //   - a bad per-case time parses as 0, never a file failure;
 //   - flakyFailure/flakyError mean fail-then-pass: final
 //     outcome pass, marked Flaky (flakiness evidence);
-//   - duplicate testcases dedupe last-wins; a missing
+//   - duplicate testcases dedupe any-fail-wins (a later pass
+//     must never hide an earlier failure of the same test —
+//     that ordering is exactly what a hostile/buggy reporter
+//     would use to excuse a failure); a missing
 //     classname falls back to the suite name;
 //   - a suite-level error/failure with no cases, and any
 //     mismatch between declared suite counts
@@ -511,12 +527,29 @@ func ParseJUnitEvidence(data []byte) (TestEvidence, error) {
 		}
 	}
 
-	// Dedupe duplicate testcases, last wins.
+	// Dedupe duplicate testcases, any-fail-wins: a failure in
+	// any duplicate makes the merged result a failure (marked
+	// Flaky when another duplicate passed); otherwise a pass
+	// wins over a skip.
 	byID := map[string]int{}
 	for _, tr := range raw {
 		id := tr.Package + "\x00" + tr.Name
 		if i, ok := byID[id]; ok {
-			ev.Tests[i] = tr
+			prev := ev.Tests[i]
+			merged := prev
+			switch {
+			case prev.Status == StatusFail || tr.Status == StatusFail:
+				merged.Status = StatusFail
+				merged.Flaky = prev.Flaky || tr.Flaky ||
+					prev.Status == StatusPass || tr.Status == StatusPass
+			case prev.Status == StatusPass || tr.Status == StatusPass:
+				merged.Status = StatusPass
+				merged.Flaky = prev.Flaky || tr.Flaky
+			}
+			if tr.DurationMS > merged.DurationMS {
+				merged.DurationMS = tr.DurationMS
+			}
+			ev.Tests[i] = merged
 			continue
 		}
 		byID[id] = len(ev.Tests)

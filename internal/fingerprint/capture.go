@@ -17,6 +17,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/Ciago-Technologies/local-ci/internal/gitx"
 	"github.com/Ciago-Technologies/local-ci/internal/workflow"
 )
 
@@ -442,10 +443,7 @@ func scrubbedEnv(extra ...string) []string {
 func gitRun(dir string, args ...string) ([]byte, error) {
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
-	full := append([]string{"-C", dir,
-		"-c", "core.fsmonitor=", "-c", "core.pager=cat",
-		"-c", "core.quotepath=false",
-		"-c", "credential.helper="}, args...)
+	full := gitx.Args(dir, args...)
 	cmd := exec.CommandContext(ctx, "git", full...)
 	cmd.Env = scrubbedEnv("GIT_TERMINAL_PROMPT=0")
 	cmd.WaitDelay = 2 * time.Second

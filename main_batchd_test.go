@@ -325,8 +325,8 @@ func TestBatchD_RunDirStatAndServiceEnv(t *testing.T) {
 	if code != 0 {
 		t.Fatalf("dry-run code=%d stderr=%q", code, errOut)
 	}
-	if strings.Contains(out, "s3cret") || !strings.Contains(out, "POSTGRES_PASSWORD=***") {
-		t.Errorf("service-env should be masked in dry-run:\n%s", out)
+	if strings.Contains(out, "s3cret") || !strings.Contains(out, "-e POSTGRES_PASSWORD") {
+		t.Errorf("service-env should be bare-named in dry-run:\n%s", out)
 	}
 	if !strings.Contains(out, "--network localci-net") || !strings.Contains(out, "--network-alias postgres") {
 		t.Errorf("dry-run should show service network:\n%s", out)
@@ -357,7 +357,7 @@ jobs:
 	if code != 0 {
 		t.Fatalf("workflow dry-run code=%d stderr=%q", code, errOut)
 	}
-	for _, want := range []string{"-w /work/sub/dir", "sh -e -c", "FROM_WF=***", "FROM_STEP=***"} {
+	for _, want := range []string{"-w /work/sub/dir", "sh -e -c", "-e FROM_WF", "-e FROM_STEP"} {
 		if !strings.Contains(out, want) {
 			t.Errorf("workflow dry-run missing %q:\n%s", want, out)
 		}

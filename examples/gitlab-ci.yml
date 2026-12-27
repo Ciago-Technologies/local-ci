@@ -27,7 +27,7 @@ localci-check:
   image: golang:1.23
   variables:
     # Bump this one line to move to a newer LocalCI release.
-    LOCALCI_VERSION: "v0.17.1"
+    LOCALCI_VERSION: "v0.17.2"
   script:
     # Install LocalCI from the GitLab release (mirrored on GitHub).
     # `go install github.com/Ciago-Technologies/local-ci@latest`

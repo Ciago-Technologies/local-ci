@@ -71,7 +71,7 @@ come from environment variables, never the file):
 provider:
   base_url: http://localhost:11434/v1   # Ollama
   model: qwen2.5-coder                  # 7B class
-  # api_key_env: MY_MODEL_KEY           # env var holding the key
+  # api_key_env: LOCALCI_REVIEW_API_KEY # only the two LOCALCI_REVIEW_* names may be named here
   # embeddings_model: nomic-embed-text  # optional; enables semantic retrieval
 tier: small        # small | mid | frontier | routed — unset = small
                    # for the default 7B model, mid otherwise
@@ -110,12 +110,16 @@ The frontier provider has matching overrides:
 introduced by env alone when a base URL is given).
 
 The model key itself is read from an environment variable, never
-the file: `LOCALCI_REVIEW_API_KEY` by default, or the variable
-named by `provider.api_key_env`. When `api_key_env` is
-customised, `LOCALCI_REVIEW_API_KEY` is ignored for that
-provider. The frontier key comes from
-`LOCALCI_REVIEW_FRONTIER_API_KEY` when set, else the frontier's
-own `api_key_env`.
+the file: `LOCALCI_REVIEW_API_KEY` by default. Repo config may
+name only `LOCALCI_REVIEW_API_KEY` /
+`LOCALCI_REVIEW_FRONTIER_API_KEY` in `api_key_env` (allowlist —
+naming any other environment secret is refused with a warning,
+so a committed config cannot exfiltrate it to a model
+endpoint). Operators who keep the key in a custom variable set
+`LOCALCI_REVIEW_API_KEY_ENV` (or
+`LOCALCI_REVIEW_FRONTIER_API_KEY_ENV` for the frontier), or the
+serve config's `provider.api_key_env`. The frontier key comes
+from `LOCALCI_REVIEW_FRONTIER_API_KEY` when set.
 
 ### Config reference
 
@@ -125,7 +129,7 @@ own `api_key_env`.
 | `provider.model` | `qwen2.5-coder` | Model name |
 | `provider.api` | auto | Wire protocol: `openai` \| `ollama` \| auto (loopback `:11434` → Ollama native `/api/chat`; else OpenAI-compatible). Ollama's `/v1` endpoint ignores `num_ctx` and silently truncates prompts, so Ollama endpoints use the native API |
 | `provider.num_ctx` | tier default (small 8192, mid 16384) | Ollama context window (`options.num_ctx`, native API only). Env: `LOCALCI_REVIEW_NUM_CTX` |
-| `provider.api_key_env` | `LOCALCI_REVIEW_API_KEY` | Env var holding the key (denylist below) |
+| `provider.api_key_env` | `LOCALCI_REVIEW_API_KEY` | Env var holding the key (allowlist: only the two `LOCALCI_REVIEW_*` names from repo config) |
 | `provider.embeddings_model` | unset | Enables embeddings-blended retrieval |
 | `frontier.*` | unset | Second provider (same fields); verifier + routed escalation. `tier: routed` requires it |
 | `tier` | `small` for the default 7B model, else `mid` | `small` \| `mid` \| `frontier` \| `routed` |

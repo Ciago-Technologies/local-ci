@@ -1,7 +1,7 @@
 # LocalCI reference
 
 Complete command, flag, configuration and rule reference for the
-`localci` binary (v0.17.1). Every flag below is taken from the
+`localci` binary (v0.17.2). Every flag below is taken from the
 binary's own help output (`localci <command> --help`); every rule
 ID is taken from the source (`internal/review/rules.go`,
 `crossfile.go`, `docstring.go`). For the product overview start
@@ -12,7 +12,7 @@ surface see [CONTRACTS.md](CONTRACTS.md).
 
 - `localci --help` prints the full usage summary;
   `localci --version` prints the version (e.g. `localci
-  0.17.1`). Every subcommand accepts `--help` for its own flag
+  0.17.2`). Every subcommand accepts `--help` for its own flag
   list (the source of the tables below).
 
 - One static binary, no daemon required (except `localci serve`,
@@ -376,10 +376,15 @@ Ollama endpoints. `num_ctx` defaults by tier (small 8192, mid
 
 API keys are **never read from the config file** — config names
 the env var (`api_key_env`, default `LOCALCI_REVIEW_API_KEY`)
-so configs stay committable. CI/platform credential names
-(`GITHUB_TOKEN`, `CI_JOB_TOKEN`, `AWS_*`, …) are refused as
-`api_key_env` values, so a repo-committed config can never send
-a CI token to a model endpoint. Provider URLs must be https
+so configs stay committable. Repo config may name **only**
+`LOCALCI_REVIEW_API_KEY` or `LOCALCI_REVIEW_FRONTIER_API_KEY`
+(allowlist — a denylist is bypassable by naming any other
+secret in the environment, e.g. `OPENAI_API_KEY`); any other
+name is refused with a warning and the default is used. A
+custom variable name is an operator choice, made outside the
+repo: `LOCALCI_REVIEW_API_KEY_ENV` /
+`LOCALCI_REVIEW_FRONTIER_API_KEY_ENV`, or the serve config's
+`provider.api_key_env`. Provider URLs must be https
 except loopback, with no userinfo/query/fragment; requests go
 through an SSRF-safe client (private/link-local destinations
 blocked unless `LOCALCI_REVIEW_ALLOW_PRIVATE=1`). Prompts are
@@ -618,7 +623,7 @@ verify_fixes: false                     # run fix verification automatically in 
 | `provider.model` | `qwen2.5-coder` | — |
 | `provider.api` | `auto` | `auto` = loopback `:11434` → Ollama native API, else OpenAI-compatible |
 | `provider.num_ctx` | `0` (tier default: small 8192, mid 16384) | Max 262144 |
-| `provider.api_key_env` | `LOCALCI_REVIEW_API_KEY` | CI/platform credential names refused (falls back with a warning) |
+| `provider.api_key_env` | `LOCALCI_REVIEW_API_KEY` | Repo config may name only `LOCALCI_REVIEW_API_KEY` / `LOCALCI_REVIEW_FRONTIER_API_KEY`; custom names via operator env/serve config |
 | `provider.embeddings_model` | `""` (lexical-only) | Enables BM25 + vector retrieval blending |
 | `frontier.*` | — | Same shape as `provider`; `base_url` required when present; model defaults to `provider.model` |
 | `tier` | `small` for the default model, else `mid` | `routed` requires a frontier provider |

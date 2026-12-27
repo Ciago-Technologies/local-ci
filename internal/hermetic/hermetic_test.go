@@ -484,13 +484,13 @@ func TestReplayDryRunCommand(t *testing.T) {
 		Command:  []string{"go", "test", "./..."},
 		DryRun:   true,
 	}
-	// Dry-run output masks env values (names only, as everywhere);
-	// the real argv carries the recorded TZ/locale.
+	// Dry-run and real argv carry bare env names only; values
+	// travel via the docker client environment, never argv.
 	s, err := container.DryRunString(opts, img)
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, want := range []string{"golang:1.23", "TZ=***", "LANG=***", "go test ./..."} {
+	for _, want := range []string{"golang:1.23", "-e TZ", "-e LANG", "go test ./..."} {
 		if !strings.Contains(s, want) {
 			t.Errorf("dry-run command missing %q: %s", want, s)
 		}
@@ -500,10 +500,13 @@ func TestReplayDryRunCommand(t *testing.T) {
 		t.Fatal(err)
 	}
 	joined := strings.Join(argv, " ")
-	for _, want := range []string{"TZ=Asia/Kolkata", "LANG=en_US.UTF-8"} {
+	for _, want := range []string{"-e TZ", "-e LANG"} {
 		if !strings.Contains(joined, want) {
 			t.Errorf("docker argv missing %q: %s", want, joined)
 		}
+	}
+	if strings.Contains(joined, "Asia/Kolkata") || strings.Contains(joined, "en_US.UTF-8") {
+		t.Errorf("env values must not ride in argv: %s", joined)
 	}
 	svcs := opts.ServiceStartCommands()
 	if len(svcs) != 1 || svcs[0][len(svcs[0])-1] != "postgres:16" {

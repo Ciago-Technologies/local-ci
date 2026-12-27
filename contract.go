@@ -270,6 +270,12 @@ type cacheKeyRequest struct {
 	} `json:"collect"`
 	EnvAssignments []string `json:"env_assignments"`
 	Services       []string `json:"services"`
+	// Optional key-context fields (additive): when present they
+	// join the key material; when absent the material is
+	// byte-identical to the original contract.
+	WorkDir       string   `json:"workdir,omitempty"`
+	Shell         string   `json:"shell,omitempty"`
+	ServiceDetail []string `json:"service_detail,omitempty"`
 }
 
 func runCacheKey(args []string) int {
@@ -364,13 +370,14 @@ func computeCacheKey(req cacheKeyRequest) (cacheKeyResponse, error) {
 		envHashes = []string{}
 	}
 	services := hermetic.SortedServiceImages(req.Services)
-	material, err := hermetic.KeyMaterialJSON(fpHash, req.Job, req.Command, req.Script,
-		req.Image, inputs, envHashes, services)
+	kc := hermetic.KeyContext{WorkDir: req.WorkDir, Shell: req.Shell, ServiceDetail: req.ServiceDetail}
+	material, err := hermetic.KeyMaterialJSONWithContext(fpHash, req.Job, req.Command, req.Script,
+		req.Image, inputs, envHashes, services, kc)
 	if err != nil {
 		return cacheKeyResponse{}, err
 	}
-	key, err := hermetic.CacheKeyWithEnv(fpHash, req.Job, req.Command, req.Script,
-		req.Image, inputs, envHashes, services)
+	key, err := hermetic.CacheKeyWithContext(fpHash, req.Job, req.Command, req.Script,
+		req.Image, inputs, envHashes, services, kc)
 	if err != nil {
 		return cacheKeyResponse{}, err
 	}

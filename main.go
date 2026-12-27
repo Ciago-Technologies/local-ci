@@ -32,7 +32,7 @@ import (
 	"github.com/Ciago-Technologies/local-ci/internal/workflow"
 )
 
-const version = "0.17.1"
+const version = "0.17.2"
 
 func main() {
 	if len(os.Args) < 2 {
@@ -489,6 +489,7 @@ func runRunImpl(args []string) (int, *failureInfo) {
 	jobName := fs.String("job", "", "job name (with --workflow)")
 	stepName := fs.String("step", "", "step name (with --workflow)")
 	dryRun := fs.Bool("dry-run", false, "print the docker command instead of running it")
+	runTimeout := fs.Duration("timeout", 0, "container run timeout (default 2h; the container is removed on expiry)")
 	_ = fs.Bool("error-json", false, "on failure, emit one final structured error line (localci-error: {json}) to stderr; exit codes unchanged")
 	useCache := fs.Bool("cache", false, "cache the result by fingerprint + job + working tree + env + services; a hit replays the stored outcome")
 	cacheDir := fs.String("cache-dir", "", "cache directory (default <dir>/.localci/cache; relative paths resolve against --dir)")
@@ -537,6 +538,7 @@ func runRunImpl(args []string) (int, *failureInfo) {
 		Services:   []string(services),
 		ServiceEnv: []string(serviceEnvs),
 		DryRun:     *dryRun,
+		Timeout:    *runTimeout,
 	}
 
 	var serviceDefs map[string]workflow.ServiceDef
@@ -681,12 +683,26 @@ func runRunImpl(args []string) (int, *failureInfo) {
 	var cacheKey string
 	if *useCache {
 		var err error
-		cacheKey, err = hermetic.CacheKeyWithEnv(fpHash, job, opts.Command, opts.Script, resolvedImage, inputs, envHashes, serviceImages)
+		specs, specErr := opts.EffectiveServiceSpecs()
+		if specErr != nil {
+			fmt.Fprintf(os.Stderr, "localci run: %v\n", specErr)
+			return 2, &failureInfo{kind: errKindUsage, msg: specErr.Error()}
+		}
+		cacheKey, err = hermetic.CacheKeyWithContext(fpHash, job, opts.Command, opts.Script, resolvedImage, inputs, envHashes, serviceImages, hermetic.KeyContext{
+			WorkDir: opts.WorkDir, Shell: opts.Shell,
+			ServiceDetail: hermetic.ServiceKeyDetail(specs),
+		})
 		if err != nil {
 			fmt.Fprintf(os.Stderr, "localci run: %v\n", err)
 			return 2, &failureInfo{kind: errKindInfra, msg: err.Error()}
 		}
 	}
+
+	// Snapshot the quarantine list BEFORE anything runs or is
+	// restored: the container mounts the repo read-write, so a
+	// job (or restored artifacts) must not be able to rewrite
+	// .localci/quarantine.yaml and excuse its own failures.
+	quarantineSnap := snapshotQuarantine(*dir, *useQuarantine)
 
 	// Dry-run is handled before any cache effect: it prints
 	// the would-be command and the cache state, restores
@@ -741,7 +757,7 @@ func runRunImpl(args []string) (int, *failureInfo) {
 				}
 			}
 			ev := hermetic.EvidenceFromTests(entry.Tests)
-			finalCode := applyQuarantineEvidence(*dir, *useQuarantine, entry.ExitCode, ev)
+			finalCode := applyQuarantineSnapshot(quarantineSnap, *useQuarantine, entry.ExitCode, ev)
 			rec := hermetic.RunRecord{
 				Timestamp: time.Now().UTC(), Job: job,
 				Command: opts.Command, Script: opts.Script,
@@ -800,7 +816,7 @@ func runRunImpl(args []string) (int, *failureInfo) {
 	}
 
 	ev := collectTestEvidence(opts, buf, spillPath, junitFile, junitFresh)
-	finalCode := applyQuarantineEvidence(*dir, *useQuarantine, code, ev)
+	finalCode := applyQuarantineSnapshot(quarantineSnap, *useQuarantine, code, ev)
 	rec := hermetic.RunRecord{
 		Timestamp: start.UTC(), Job: job,
 		Command: opts.Command, Script: opts.Script,
@@ -912,27 +928,45 @@ func collectTestEvidence(opts container.Options, buf *hermetic.OutputBuffer, spi
 	return hermetic.TestEvidence{}
 }
 
-// applyQuarantineEvidence turns a failing run into exit 0 when
-// every failing test is quarantined AND the test evidence is
-// complete, printing exactly what was let through. Incomplete
-// evidence (build failure, panic, count mismatch) can never be
-// excused: real failures may be hiding behind it.
-func applyQuarantineEvidence(dir string, enabled bool, code int, ev hermetic.TestEvidence) int {
+// quarantineSnapshot is the quarantine list as it stood before
+// the job ran. The gate must judge by this snapshot, never by a
+// file the job itself could have rewritten through the
+// read-write /work mount.
+type quarantineSnapshot struct {
+	entries  []hermetic.QuarantineEntry
+	warnings []string
+	err      error
+}
+
+func snapshotQuarantine(dir string, enabled bool) quarantineSnapshot {
+	if !enabled {
+		return quarantineSnapshot{}
+	}
+	entries, warnings, err := hermetic.LoadQuarantineDetailed(dir)
+	return quarantineSnapshot{entries: entries, warnings: warnings, err: err}
+}
+
+// applyQuarantineSnapshot turns a failing run into exit 0 when
+// every failing test is quarantined (per the pre-run snapshot)
+// AND the test evidence is complete, printing exactly what was
+// let through. Incomplete evidence (build failure, panic, count
+// mismatch) can never be excused: real failures may be hiding
+// behind it.
+func applyQuarantineSnapshot(snap quarantineSnapshot, enabled bool, code int, ev hermetic.TestEvidence) int {
 	if !enabled || code == 0 {
 		return code
 	}
-	entries, warnings, err := hermetic.LoadQuarantineDetailed(dir)
-	if err != nil {
-		fmt.Fprintf(os.Stderr, "localci run: warning: loading quarantine: %v\n", err)
+	if snap.err != nil {
+		fmt.Fprintf(os.Stderr, "localci run: warning: loading quarantine: %v\n", snap.err)
 		return code
 	}
-	for _, w := range warnings {
+	for _, w := range snap.warnings {
 		fmt.Fprintf(os.Stderr, "localci run: warning: %s\n", w)
 	}
-	if len(entries) == 0 {
+	if len(snap.entries) == 0 {
 		return code
 	}
-	only, qFails, _ := hermetic.EvaluateQuarantineEvidence(ev, entries)
+	only, qFails, _ := hermetic.EvaluateQuarantineEvidence(ev, snap.entries)
 	if !only {
 		if !ev.Complete() && len(qFails) > 0 {
 			fmt.Fprintln(os.Stderr, "localci run: quarantined tests failed, but the test evidence is incomplete — quarantine cannot excuse this run")
@@ -1193,6 +1227,7 @@ func runReplayImpl(args []string) (int, *failureInfo) {
 	jobName := fs.String("job", "", "job name (replay its latest command under its failed run's environment; with --fingerprint, the fingerprint file supplies the environment)")
 	image := fs.String("image", "", "container image override")
 	dryRun := fs.Bool("dry-run", false, "print the docker command instead of running it")
+	replayTimeout := fs.Duration("timeout", 0, "container run timeout (default 2h; the container is removed on expiry)")
 	_ = fs.Bool("error-json", false, "on failure, emit one final structured error line (localci-error: {json}) to stderr; exit codes unchanged")
 	var envs envFlag
 	fs.Var(&envs, "env", "extra env var for the container: NAME or NAME=VALUE; repeatable")
@@ -1346,9 +1381,18 @@ func runReplayImpl(args []string) (int, *failureInfo) {
 		Command:      command,
 		Script:       script,
 		DryRun:       *dryRun,
+		Timeout:      *replayTimeout,
 	}
 	fmt.Fprintf(os.Stderr, "localci replay: job %q in %s (recorded fingerprint %s)\n",
 		job, img, fingerprint.ShortHash(fp))
+	// The recorded command comes from history/bundle data: show
+	// exactly what will execute before it runs (no interactive
+	// prompt — replay is scriptable; --dry-run previews the
+	// full docker command without executing anything).
+	fmt.Fprintf(os.Stderr, "localci replay: command to execute: %s\n", strings.Join(command, " "))
+	if !*dryRun {
+		fmt.Fprintln(os.Stderr, "localci replay: note: re-run with --dry-run to preview without executing")
+	}
 
 	// Capture the current environment BEFORE the replay run:
 	// the run may write files (build outputs, test artefacts)
@@ -1967,7 +2011,10 @@ func runIndex(args []string) int {
 		return 0
 	}
 	if *rebuild {
-		_ = os.RemoveAll(review.IndexDir(*dir))
+		if err := review.RemoveIndexDir(*dir); err != nil {
+			fmt.Fprintf(os.Stderr, "localci index: refusing to remove index: %v\n", err)
+			return 2
+		}
 	}
 	ctx := context.Background()
 	embedder := review.NewHTTPEmbedder(cfg.Provider)

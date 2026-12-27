@@ -19,6 +19,7 @@ package serve
 import (
 	"fmt"
 	"net"
+	"net/url"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -173,6 +174,9 @@ func (c *Config) resolve() error {
 	if c.webhookSecret == "" {
 		return fmt.Errorf("webhook secret is empty: set %s (or webhook_secret_env) — unauthenticated webhooks are refused", c.WebhookSecretEnv)
 	}
+	if len(c.webhookSecret) < 16 {
+		c.Warnings = append(c.Warnings, "webhook secret is shorter than 16 characters — use a long random secret (e.g. 32+ chars) so it cannot be brute-forced")
+	}
 	if c.gitlabToken == "" && !c.GitHub.Enabled {
 		return fmt.Errorf("GitLab token is empty: set %s", c.GitLab.TokenEnv)
 	}
@@ -186,6 +190,11 @@ func (c *Config) resolve() error {
 		}
 		if _, dup := c.projectsByPath[p.Path]; dup {
 			return fmt.Errorf("project %q is listed twice", p.Path)
+		}
+		if p.CloneURL != "" {
+			if err := validateCloneURL(p.CloneURL); err != nil {
+				return fmt.Errorf("project %q clone_url: %w", p.Path, err)
+			}
 		}
 		c.projectsByPath[p.Path] = p
 	}
@@ -246,6 +255,9 @@ func (c *Config) resolve() error {
 		if c.githubSecret == "" {
 			return fmt.Errorf("github enabled but %s is empty", c.GitHub.WebhookSecretEnv)
 		}
+		if len(c.githubSecret) < 16 {
+			c.Warnings = append(c.Warnings, "github webhook secret is shorter than 16 characters — use a long random secret (e.g. 32+ chars)")
+		}
 		if c.GitHub.TokenEnv == "" {
 			c.GitHub.TokenEnv = "LOCALCI_GITHUB_TOKEN"
 		}
@@ -265,12 +277,80 @@ func (c *Config) resolve() error {
 // review.ProviderConfig (key resolution stays env-based via the
 // review package's denylist).
 func (c *Config) providerConfig() review.ProviderConfig {
+	// The serve config is operator-controlled, so its api_key_env
+	// may name a custom variable (repo config may not).
 	return review.ProviderConfig{
 		BaseURL:         c.Provider.BaseURL,
 		Model:           c.Provider.Model,
-		APIKeyEnv:       c.Provider.APIKeyEnv,
 		EmbeddingsModel: c.Provider.EmbeddingsModel,
+	}.WithOperatorAPIKeyEnv(c.Provider.APIKeyEnv)
+}
+
+// validateCloneURL restricts operator clone URLs to https (http
+// only on loopback), file://, or a local filesystem path. It
+// rejects option-shaped values (leading -), ext::/ssh transports
+// (command execution / credential prompts), and URLs carrying
+// userinfo, query or fragment (embedded credentials).
+func validateCloneURL(raw string) error {
+	if strings.HasPrefix(raw, "-") {
+		return fmt.Errorf("%q must not start with '-'", raw)
 	}
+	for _, r := range raw {
+		if r <= ' ' || r == 0x7f {
+			return fmt.Errorf("%q contains whitespace or control characters", raw)
+		}
+	}
+	if i := strings.Index(raw, "://"); i > 0 {
+		scheme := strings.ToLower(raw[:i])
+		u, err := url.Parse(raw)
+		if err != nil {
+			return err
+		}
+		if u.User != nil {
+			return fmt.Errorf("%q must not embed userinfo/credentials", raw)
+		}
+		if u.RawQuery != "" || u.Fragment != "" {
+			return fmt.Errorf("%q must not carry a query string or fragment", raw)
+		}
+		switch scheme {
+		case "https":
+			if u.Host == "" {
+				return fmt.Errorf("%q is missing a host", raw)
+			}
+			return nil
+		case "http":
+			if review.ValidateAPIBase(raw) != nil {
+				return fmt.Errorf("%q: http clone URLs are only allowed for loopback hosts", raw)
+			}
+			return nil
+		case "file":
+			return nil
+		default:
+			return fmt.Errorf("%q: clone URL scheme %q is not allowed (https, loopback http, file, or a local path)", raw, scheme)
+		}
+	}
+	if strings.Contains(raw, "::") {
+		return fmt.Errorf("%q: transport-helper (ext::) clone URLs are not allowed", raw)
+	}
+	if strings.Contains(raw, "@") && strings.Contains(raw, ":") {
+		return fmt.Errorf("%q: scp-style ssh clone URLs are not allowed (use https or a local path)", raw)
+	}
+	return nil // local filesystem path
+}
+
+// cloneAuthAllowed reports whether the GitLab token may be sent
+// to this clone URL: only https URLs on the configured GitLab
+// web host. A clone_url pointing elsewhere never receives it.
+func (c *Config) cloneAuthAllowed(cloneURL string) bool {
+	u, err := url.Parse(cloneURL)
+	if err != nil || u.Scheme != "https" {
+		return false
+	}
+	web, err := url.Parse(c.GitLab.WebBase)
+	if err != nil {
+		return false
+	}
+	return strings.EqualFold(u.Host, web.Host)
 }
 
 // Project returns the allowlist entry for a project path.

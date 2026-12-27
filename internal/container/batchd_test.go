@@ -49,8 +49,8 @@ func TestBatchD_ServiceEnvFlag(t *testing.T) {
 		t.Errorf("service env not applied: %v", specs[0].Env)
 	}
 	args := strings.Join(ServiceStartArgsForSpec(specs[0]), " ")
-	if !strings.Contains(args, "-e POSTGRES_PASSWORD=s3cret") {
-		t.Errorf("service start args missing env: %s", args)
+	if !strings.Contains(args, "-e POSTGRES_PASSWORD") || strings.Contains(args, "POSTGRES_PASSWORD=") {
+		t.Errorf("service start args must carry bare env names only: %s", args)
 	}
 	if _, err := (Options{Services: []string{"db=postgres:16"}, ServiceEnv: []string{"=novalue"}}).EffectiveServiceSpecs(); err == nil {
 		t.Error("malformed --service-env should error")
@@ -98,8 +98,8 @@ func TestBatchD_WindowsOmitsUserAndHome(t *testing.T) {
 		t.Fatal(err)
 	}
 	joined = strings.Join(args, " ")
-	if !strings.Contains(joined, "--user") || !strings.Contains(joined, "HOME=/tmp") {
-		t.Errorf("linux args should carry --user and HOME=/tmp: %s", joined)
+	if !strings.Contains(joined, "--user") || !strings.Contains(joined, "-e HOME") {
+		t.Errorf("linux args should carry --user and bare -e HOME: %s", joined)
 	}
 }
 
@@ -305,7 +305,7 @@ func TestBatchD_NetworkCreatedAndImageNote(t *testing.T) {
 	// Main run joins the network too.
 	foundMainNetwork := false
 	for _, line := range strings.Split(string(calls), "\n") {
-		if strings.HasPrefix(line, "run --rm") && strings.Contains(line, "--network localci-net") {
+		if strings.HasPrefix(line, "run --name localci-run-") && strings.Contains(line, "--network localci-net") {
 			foundMainNetwork = true
 		}
 	}

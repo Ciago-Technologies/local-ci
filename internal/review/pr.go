@@ -166,7 +166,10 @@ func stateMarker(st PRState) string {
 }
 
 func parseState(body string) (PRState, bool) {
-	idx := strings.Index(body, "<!-- localci-state: ")
+	// Parse the LAST state marker: model/repo text rendered
+	// earlier in the comment could contain a forged marker, but
+	// LocalCI appends its real marker last.
+	idx := strings.LastIndex(body, "<!-- localci-state: ")
 	if idx < 0 {
 		return PRState{}, false
 	}
@@ -195,14 +198,16 @@ func InlineBody(f Finding) string {
 func InlineBodyFor(f Finding, platform string) string {
 	f = scrubFinding(f)
 	var b strings.Builder
-	b.WriteString(fmt.Sprintf("**[%s] %s** (`%s`, confidence %.2f)\n\n", f.Severity, f.Title, f.Category, f.Confidence))
+	b.WriteString(fmt.Sprintf("**[%s] %s** (`%s`, confidence %.2f)\n\n", f.Severity, sanitizeMarkdownInline(f.Title), sanitizeMarkdownInline(f.Category), f.Confidence))
 	if f.Evidence != "" {
-		b.WriteString("```\n" + strings.TrimSpace(f.Evidence) + "\n```\n")
+		ev := strings.TrimSpace(f.Evidence)
+		fence := dynamicFence(ev)
+		b.WriteString(fence + "\n" + ev + "\n" + fence + "\n")
 	}
 	if OneClickAllowed(f) {
 		b.WriteString("\n" + SuggestionBlock(f, platform) + "\n")
 		if f.FixVerified {
-			b.WriteString("\n✅ " + f.FixNote + "\n")
+			b.WriteString("\n✅ " + sanitizeMarkdownInline(f.FixNote) + "\n")
 		}
 	} else if f.Suggestion != "" && f.SuggestionReady && f.State == StateConfirmed && SensitivePath(f.File) && !f.FixVerified {
 		// Sensitive paths get one-click fixes only after fix
@@ -210,16 +215,16 @@ func InlineBodyFor(f Finding, platform string) string {
 		// be one click away from auth/payment/crypto code.
 		note := "One-click fix withheld: this is a sensitive path and the suggested fix has not passed fix verification."
 		if f.FixNote != "" {
-			note += " " + f.FixNote
+			note += " " + sanitizeMarkdownInline(f.FixNote)
 		}
 		b.WriteString("\n_" + note + "_\n")
 	} else if f.FixNote != "" {
-		b.WriteString("\n_" + f.FixNote + "_\n")
+		b.WriteString("\n_" + sanitizeMarkdownInline(f.FixNote) + "_\n")
 	}
 	if f.State == StateNeedsValidation {
-		b.WriteString("\n_Needs validation: " + f.MissingFact + "_\n")
+		b.WriteString("\n_Needs validation: " + sanitizeMarkdownInline(f.MissingFact) + "_\n")
 	}
-	b.WriteString("\n<!-- localci-finding: " + f.ID + " -->\n")
+	b.WriteString("\n<!-- localci-finding: " + sanitizeMarkerID(f.ID) + " -->\n")
 	return b.String()
 }
 

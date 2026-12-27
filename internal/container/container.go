@@ -20,6 +20,9 @@
 package container
 
 import (
+	"context"
+	"crypto/rand"
+	"encoding/hex"
 	"errors"
 	"fmt"
 	"io"
@@ -81,6 +84,24 @@ type Options struct {
 	StdinTTY bool
 	// DryRun prints the docker command instead of running it.
 	DryRun bool
+	// Hardened is for untrusted-code runs (fix verification /
+	// PR mode): --network none (unless services are attached),
+	// --cap-drop ALL, no-new-privileges, tighter pids/memory/CPU
+	// limits, the image ENTRYPOINT overridden with the shell,
+	// and a short default timeout. Local own-repo runs keep the
+	// network and capabilities (workflow steps may apt-get /
+	// sudo) but still get limits + a timeout, and Run warns
+	// that /work is mounted read-write.
+	Hardened bool
+	// IgnoreDockerfileImage drops Dockerfile-derived images
+	// (local Dockerfile and fingerprint ContainerImage) from
+	// image selection: in PR mode the head Dockerfile is
+	// attacker-controlled and must not choose the image that
+	// runs verification. An explicit Image still wins.
+	IgnoreDockerfileImage bool
+	// Timeout bounds the container run (0 = default: 10m
+	// hardened, 2h local). On expiry the container is removed.
+	Timeout time.Duration
 	// Command is the command to run inside the container.
 	Command []string
 	// Script, when true, means Command[0] is a whole shell script
@@ -346,14 +367,14 @@ func ResolveImage(o Options) (image, source string, err error) {
 		if img, ok := runnerImageToDocker(o.Fingerprint.RunnerImage); ok {
 			return img, "from CI runner image " + o.Fingerprint.RunnerImage, nil
 		}
-		if o.Fingerprint.ContainerImage != "" {
+		if o.Fingerprint.ContainerImage != "" && !o.IgnoreDockerfileImage && !o.Hardened {
 			if err := ValidateImageRef(o.Fingerprint.ContainerImage); err != nil {
 				return "", "", err
 			}
 			return o.Fingerprint.ContainerImage, "from CI Dockerfile (FROM " + o.Fingerprint.ContainerImage + ")", nil
 		}
 	}
-	if o.DockerfileImage != "" {
+	if o.DockerfileImage != "" && !o.IgnoreDockerfileImage && !o.Hardened {
 		if err := ValidateImageRef(o.DockerfileImage); err != nil {
 			return "", "", err
 		}
@@ -483,30 +504,74 @@ func BuildArgs(o Options, image string) ([]string, error) {
 		"-v", abs+":/work",
 		"-w", workDir,
 	)
-	if len(specs) > 0 {
+	// Resource limits always (a runaway job must not take the
+	// host down); hardened runs get tighter caps plus network /
+	// capability / privilege restrictions. --cpus is capped at
+	// the host CPU count because docker rejects larger values.
+	cpus := runtime.NumCPU()
+	if o.Hardened {
+		if cpus > 2 {
+			cpus = 2
+		}
+		args = append(args,
+			"--cap-drop", "ALL",
+			"--security-opt", "no-new-privileges",
+			"--pids-limit", "512",
+			"--memory", "4g",
+			"--cpus", strconv.Itoa(cpus),
+		)
+	} else {
+		if cpus > 4 {
+			cpus = 4
+		}
+		args = append(args,
+			"--pids-limit", "4096",
+			"--memory", "8g",
+			"--cpus", strconv.Itoa(cpus),
+		)
+	}
+	switch {
+	case len(specs) > 0:
 		args = append(args, "--network", ServiceNetwork)
+	case o.Hardened:
+		// Untrusted code gets no network: tests that need
+		// dependencies vendored/cached still run; anything
+		// phoning home (or to cloud metadata) cannot.
+		args = append(args, "--network", "none")
 	}
 	useUser := o.effectiveGOOS() != "windows"
 	if useUser {
 		args = append(args, "--user", strconv.Itoa(os.Getuid())+":"+strconv.Itoa(os.Getgid()))
 		// The host uid usually has no home in the image;
-		// tools that need $HOME (go, npm) get /tmp. An
-		// explicit --env HOME=... later overrides this.
-		args = append(args, "-e", "HOME=/tmp")
+		// tools that need $HOME (go, npm) get /tmp (supplied
+		// via the docker client's environment, see clientEnv).
+		// An explicit --env HOME=... overrides it there.
+		args = append(args, "-e", "HOME")
 	}
+	// Env values never ride in argv (visible in `ps`): only the
+	// bare name is passed (-e NAME) and Run supplies the value
+	// through the docker client's own environment.
 	for _, e := range o.Env {
 		name, _, _ := strings.Cut(e, "=")
 		if name == "" {
 			continue
 		}
-		args = append(args, "-e", e)
+		args = append(args, "-e", name)
 	}
 	script := shellJoin(o.Command)
 	if o.Script {
 		script = o.Command[0]
 	}
-	args = append(args, image)
-	args = append(args, shell...)
+	if o.Hardened {
+		// Override the image ENTRYPOINT with the shell: a
+		// head-controlled image entrypoint must not run code
+		// before (or instead of) the verification command.
+		args = append(args, "--entrypoint", shell[0], image)
+		args = append(args, shell[1:]...)
+	} else {
+		args = append(args, image)
+		args = append(args, shell...)
+	}
 	args = append(args, script)
 	return args, nil
 }
@@ -625,15 +690,33 @@ func ServiceStartArgs(service string) []string {
 // service detached on the shared localci-net network (aliased
 // by service name, so steps reach it as e.g. "postgres"),
 // including its env, ports and healthcheck.
+// clientEnv builds the docker client's environment carrying the
+// values for bare -e NAME flags: host env, then HOME=/tmp (when
+// the run sets a host uid), then the run's NAME=VALUE assignments
+// (later wins). Values stay out of argv / `ps` output.
+func clientEnv(assignments []string, homeTmp bool) []string {
+	env := os.Environ()
+	if homeTmp {
+		env = append(env, "HOME=/tmp")
+	}
+	for _, e := range assignments {
+		if strings.Contains(e, "=") {
+			env = append(env, e)
+		}
+	}
+	return env
+}
+
 func ServiceStartArgsForSpec(spec ServiceSpec) []string {
 	args := []string{"run", "-d", "--name", spec.ContainerName(),
-		"--network", ServiceNetwork, "--network-alias", spec.Name}
+		"--network", ServiceNetwork, "--network-alias", spec.Name,
+		"--pids-limit", "1024", "--memory", "4g"}
 	for _, e := range spec.Env {
 		name, _, _ := strings.Cut(e, "=")
 		if name == "" {
 			continue
 		}
-		args = append(args, "-e", e)
+		args = append(args, "-e", name) // value via client env, never argv
 	}
 	for _, p := range spec.Ports {
 		if strings.TrimSpace(p) != "" {
@@ -667,6 +750,25 @@ func (o Options) ServiceStartCommands() [][]string {
 		out = append(out, ServiceStartArgsForSpec(spec))
 	}
 	return out
+}
+
+func envNamesOf(env []string) []string {
+	var out []string
+	for _, e := range env {
+		name, _, _ := strings.Cut(e, "=")
+		if name != "" {
+			out = append(out, name)
+		}
+	}
+	return out
+}
+
+func randomSuffix() string {
+	b := make([]byte, 6)
+	if _, err := rand.Read(b); err != nil {
+		return strconv.FormatInt(time.Now().UnixNano(), 16)
+	}
+	return hex.EncodeToString(b)
 }
 
 // DryRunString renders the docker command as a human would type
@@ -738,6 +840,12 @@ func (l *lockedWriter) Write(p []byte) (int, error) {
 // cache. When DryRun is set, it prints the docker commands and
 // returns 0 without running anything.
 func Run(o Options, stdout, stderr io.Writer) (int, error) {
+	return RunContext(context.Background(), o, stdout, stderr)
+}
+
+// RunContext is Run with a caller context: cancellation or the
+// run timeout kills the docker client and removes the container.
+func RunContext(ctx context.Context, o Options, stdout, stderr io.Writer) (int, error) {
 	image, source, err := ResolveImage(o)
 	if err != nil {
 		return 2, err
@@ -755,6 +863,8 @@ func Run(o Options, stdout, stderr io.Writer) (int, error) {
 	if o.DryRun {
 		for _, spec := range specs {
 			fmt.Fprintf(stdout, "# service %s: docker %s\n", spec.Name, maskedArgsString(ServiceStartArgsForSpec(spec)))
+			fmt.Fprintf(stdout, "# service %s spec: env names %s, ports %s, health-cmd %q (values never printed; workflow-derived env/ports/health-cmd are applied only for services you pass with --service)\n",
+				spec.Name, strings.Join(envNamesOf(spec.Env), ","), strings.Join(spec.Ports, ","), spec.HealthCmd)
 		}
 		s, err := DryRunString(o, image)
 		if err != nil {
@@ -779,7 +889,7 @@ func Run(o Options, stdout, stderr io.Writer) (int, error) {
 	// Resolve the shell: probe the image for bash once
 	// (cached per image), falling back to sh -e.
 	if strings.TrimSpace(o.Shell) == "" {
-		hasBash, err := probeBash(docker, image)
+		hasBash, err := probeBash(docker, image, o.Hardened)
 		if err != nil {
 			return 2, err
 		}
@@ -803,12 +913,42 @@ func Run(o Options, stdout, stderr io.Writer) (int, error) {
 	if note := imageSourceNote(image, source); note != "" {
 		fmt.Fprintf(stderr, "localci run: note: %s\n", note)
 	}
+	if !o.Hardened {
+		absDir, _ := filepath.Abs(o.Dir)
+		fmt.Fprintf(stderr, "localci run: warning: %s is mounted read-write at /work — the command can modify your working tree (use --dry-run to preview)\n", absDir)
+	}
+	for _, spec := range specs {
+		fmt.Fprintf(stderr, "localci run: service %s (%s): env names %s, ports %s, health-cmd %q\n",
+			spec.Name, spec.Image, strings.Join(envNamesOf(spec.Env), ","), strings.Join(spec.Ports, ","), spec.HealthCmd)
+	}
+	timeout := o.Timeout
+	if timeout <= 0 {
+		if o.Hardened {
+			timeout = 10 * time.Minute
+		} else {
+			timeout = 2 * time.Hour
+		}
+	}
+	rctx, cancel := context.WithTimeout(ctx, timeout)
+	defer cancel()
+	// Named container so a timeout/cancel can remove it (killing
+	// the docker client alone leaves the container running).
+	name := "localci-run-" + randomSuffix()
+	args = append([]string{args[0], "--name", name}, args[1:]...)
 	tail := &tailWriter{cap: 64 * 1024}
-	cmd := exec.Command(docker, args...)
+	cmd := exec.CommandContext(rctx, docker, args...)
+	cmd.Env = clientEnv(o.Env, o.effectiveGOOS() != "windows")
 	cmd.Stdout = stdout
 	cmd.Stderr = io.MultiWriter(stderr, tail)
 	cmd.Stdin = os.Stdin
+	cmd.WaitDelay = 5 * time.Second
 	runErr := cmd.Run()
+	if rctx.Err() != nil {
+		killCtx, killCancel := context.WithTimeout(context.Background(), 15*time.Second)
+		_ = exec.CommandContext(killCtx, docker, "rm", "-f", name).Run()
+		killCancel()
+		return 2, &InfraError{Msg: fmt.Sprintf("container run timed out after %s (container %s removed)", timeout, name), Err: rctx.Err()}
+	}
 	if len(specs) > 0 {
 		fmt.Fprintf(stderr, "localci run: services left running: %s (docker rm -f %s to stop)\n", specContainerNames(specs), specContainerNames(specs))
 	}
@@ -845,14 +985,28 @@ var bashProbeCache = struct {
 // `docker run --rm <image> sh -c 'command -v bash'`, cached
 // per image for the process. A daemon/pull failure during
 // the probe is an InfraError, not a silent sh fallback.
-func probeBash(docker, image string) (bool, error) {
+func probeBash(docker, image string, hardened bool) (bool, error) {
 	bashProbeCache.Lock()
 	if v, ok := bashProbeCache.byImage[image]; ok {
 		bashProbeCache.Unlock()
 		return v, nil
 	}
 	bashProbeCache.Unlock()
-	cmd := exec.Command(docker, "run", "--rm", image, "sh", "-c", "command -v bash")
+	probeArgs := []string{"run", "--rm"}
+	if hardened {
+		probeArgs = append(probeArgs, "--network", "none", "--cap-drop", "ALL",
+			"--security-opt", "no-new-privileges", "--pids-limit", "64",
+			"--memory", "512m", "--entrypoint", "sh")
+	}
+	probeArgs = append(probeArgs, image, "-c", "command -v bash")
+	if !hardened {
+		// Non-hardened probe keeps the image entrypoint path:
+		// docker run --rm <image> sh -c 'command -v bash'.
+		probeArgs = []string{"run", "--rm", image, "sh", "-c", "command -v bash"}
+	}
+	pctx, pcancel := context.WithTimeout(context.Background(), 60*time.Second)
+	defer pcancel()
+	cmd := exec.CommandContext(pctx, docker, probeArgs...)
 	var errBuf strings.Builder
 	cmd.Stderr = &errBuf
 	err := cmd.Run()
@@ -1014,6 +1168,7 @@ func ensureService(docker string, spec ServiceSpec, stderr io.Writer) error {
 	}
 	args := ServiceStartArgsForSpec(spec)
 	cmd := exec.Command(docker, args...)
+	cmd.Env = clientEnv(spec.Env, false)
 	tail := &tailWriter{cap: 64 * 1024}
 	// Stdout and stderr share one destination but exec copies
 	// them from separate goroutines — serialise the writes.

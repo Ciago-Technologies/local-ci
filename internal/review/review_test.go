@@ -163,11 +163,12 @@ func TestJudgeCapAndLearnings(t *testing.T) {
 	modelCrit := Finding{File: "a.go", Line: 3, Severity: SeverityCritical, Confidence: 0.9,
 		Category: "logic", Source: "model", State: StateConfirmed}
 	detCrit := Finding{File: "a.go", Line: 5, Severity: SeverityCritical, Confidence: 0.9,
-		Category: "sql-injection", Source: "rule:sql-injection/string-built-query", State: StateConfirmed}
+		Category: "sql-injection", Source: "rule:sql-injection/string-built-query", State: StateConfirmed,
+		Evidence: "SELECT * FROM t WHERE id = " + "id"}
 	lowConf := Finding{File: "a.go", Line: 7, Severity: SeverityWarning, Confidence: 0.2,
 		Category: "logic", Source: "model", State: StateConfirmed}
 	detKeys := map[string]bool{dedupeKey(detCrit): true}
-	learnings := []Learning{{Category: "sql-injection", Path: "a.go"}}
+	learnings := []Learning{{Category: "sql-injection", Path: "a.go", EvidenceHash: detCrit.EvidenceHash()}}
 	kept, suppressed := Judge([]Finding{modelCrit, detCrit, lowConf}, cfg, detKeys, learnings)
 	if suppressed != 1 {
 		t.Fatalf("want 1 suppressed, got %d", suppressed)

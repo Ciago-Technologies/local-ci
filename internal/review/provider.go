@@ -277,7 +277,9 @@ func (p *HTTPProvider) postJSON(ctx context.Context, endpoint string, reqBody an
 	}
 	client := p.Client
 	if client == nil {
-		client = http.DefaultClient
+		// Never the default client: it would bypass SSRF dial
+		// checks, proxy policy and redirect restrictions.
+		client = newSecureClient(120 * time.Second)
 	}
 	resp, err := client.Do(req)
 	if err != nil {

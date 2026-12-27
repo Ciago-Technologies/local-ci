@@ -548,8 +548,8 @@ func TestJUnitCompleteness(t *testing.T) {
 	if byName["test_flaky"].Status != StatusPass || !byName["test_flaky"].Flaky {
 		t.Errorf("flakyFailure should be pass+Flaky: %+v", byName["test_flaky"])
 	}
-	if byName["test_dup"].Status != StatusPass {
-		t.Errorf("duplicate should dedupe last-wins (pass): %+v", byName["test_dup"])
+	if byName["test_dup"].Status != StatusFail || !byName["test_dup"].Flaky {
+		t.Errorf("duplicate should dedupe any-fail-wins (fail+flaky): %+v", byName["test_dup"])
 	}
 	// Suite-level error with no cases → incomplete.
 	ev, err = ParseJUnitEvidence([]byte(`<testsuite name="s" tests="0"><error message="collection failed"/></testsuite>`))

@@ -50,8 +50,18 @@ never a silent substitution of a Linux image.
 
 ## What runs, and what doesn't
 
-- The repo directory (or `--dir`) is mounted at `/work`; the command
-  runs there as your user id, so files it creates stay yours.
+- The repo directory (or `--dir`) is mounted **read-write** at
+  `/work` (a warning says so on every run); the command runs
+  there as your user id, so files it creates stay yours — and it
+  can modify your working tree, exactly like running it locally.
+  Use `--dry-run` to preview.
+- Runs carry resource limits (pids/memory/CPU) and a timeout
+  (`--timeout`, default 2h; the container is removed on expiry)
+  so a runaway job cannot take the host down. Fix-verification
+  of model suggestions runs hardened instead: no network,
+  `--cap-drop ALL`, `no-new-privileges`, tighter limits, the
+  image entrypoint overridden with the shell, and the PR head's
+  Dockerfile never chooses the image.
 - The command's exit code is passed through: 0 on success, the
   container's code on failure. `localci run` itself exits 2 for
   its own errors (no Docker, bad flags, missing step, Docker
@@ -77,7 +87,12 @@ localci run --env NODE_ENV=test --env STRIPE_KEY -- npm test
 
 - `--env NAME` takes the value from your shell's environment.
 - `--env NAME=VALUE` sets it directly.
-- Values are never printed — `--dry-run` shows `NAME=***`.
+- Values are never printed and never ride in the docker argv
+  (visible in `ps`): only bare `-e NAME` flags are passed, with
+  values supplied through the docker client's environment.
+  `--dry-run` shows the bare names. The same applies to service
+  env; the service spec actually applied (env names, ports,
+  health command — never values) is printed before it starts.
 
 When running a workflow step, its literal `env:` values are passed
 through. Values containing `${{ ... }}` expressions (secrets,

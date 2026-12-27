@@ -44,11 +44,24 @@ func newStateStore(root string) (*stateStore, error) {
 }
 
 // projectDir maps a project path to its state directory. The
-// path is allowlist-validated before this is called; escaping
-// is defence in depth (no separators survive).
+// encoding is injective (percent-encoding: only [A-Za-z0-9-]
+// survive verbatim, every other byte becomes %XX), so distinct
+// projects can never collide into one state directory — the old
+// "/"->"__" escaping mapped group/a__b and group/a/b to the same
+// directory. Note: state written under the old encoding is not
+// migrated; mirrors re-clone and MR state rebuilds from the
+// walkthrough marker.
 func (s *stateStore) projectDir(projectPath string) string {
-	esc := strings.NewReplacer("/", "__", "..", "_").Replace(projectPath)
-	return filepath.Join(s.root, "projects", esc)
+	var b strings.Builder
+	for i := 0; i < len(projectPath); i++ {
+		c := projectPath[i]
+		if c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z' || c >= '0' && c <= '9' || c == '-' {
+			b.WriteByte(c)
+		} else {
+			fmt.Fprintf(&b, "%%%02X", c)
+		}
+	}
+	return filepath.Join(s.root, "projects", b.String())
 }
 
 func (s *stateStore) mirrorDir(projectPath string) string {
@@ -102,8 +115,21 @@ func (s *stateStore) SaveMRState(projectPath string, iid int, st MRState) error 
 	if err != nil {
 		return err
 	}
-	tmp := s.mrStatePath(projectPath, iid) + ".tmp"
-	if err := os.WriteFile(tmp, data, 0o600); err != nil {
+	tmpFile, err := os.CreateTemp(dir, ".mr-state-*")
+	if err != nil {
+		return err
+	}
+	tmp := tmpFile.Name()
+	defer os.Remove(tmp)
+	if _, err := tmpFile.Write(data); err != nil {
+		_ = tmpFile.Close()
+		return err
+	}
+	if err := tmpFile.Chmod(0o600); err != nil {
+		_ = tmpFile.Close()
+		return err
+	}
+	if err := tmpFile.Close(); err != nil {
 		return err
 	}
 	return os.Rename(tmp, s.mrStatePath(projectPath, iid))

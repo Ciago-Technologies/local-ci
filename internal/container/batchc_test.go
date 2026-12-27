@@ -126,7 +126,7 @@ func TestRun_ServiceEnvAndHealthReadiness(t *testing.T) {
 		t.Fatalf("health readiness run: code=%d err=%v", code, err)
 	}
 	calls, _ := os.ReadFile(filepath.Join(bin, "calls.txt"))
-	for _, want := range []string{"-e POSTGRES_PASSWORD=s3cret", "--health-cmd pg_isready", "-p 5432:5432", "--name localci-db"} {
+	for _, want := range []string{"-e POSTGRES_PASSWORD", "--health-cmd pg_isready", "-p 5432:5432", "--name localci-db"} {
 		if !strings.Contains(string(calls), want) {
 			t.Errorf("service start missing %q: %s", want, calls)
 		}
@@ -136,8 +136,8 @@ func TestRun_ServiceEnvAndHealthReadiness(t *testing.T) {
 	if _, err := Run(Options{Dir: t.TempDir(), DryRun: true, ServiceSpecs: []ServiceSpec{spec}, Command: []string{"true"}}, &out, &bytes.Buffer{}); err != nil {
 		t.Fatal(err)
 	}
-	if strings.Contains(out.String(), "s3cret") || !strings.Contains(out.String(), "POSTGRES_PASSWORD=***") {
-		t.Errorf("dry-run service env not masked:\n%s", out.String())
+	if strings.Contains(out.String(), "s3cret") || !strings.Contains(out.String(), "-e POSTGRES_PASSWORD") {
+		t.Errorf("dry-run service env not bare-named:\n%s", out.String())
 	}
 }
 

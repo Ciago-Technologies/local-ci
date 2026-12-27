@@ -13,6 +13,7 @@ package workflow
 
 import (
 	"fmt"
+	"io"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -67,6 +68,34 @@ type Usage struct {
 	texts []string // scanned texts, for service-name references
 }
 
+const (
+	// maxWorkflowBytes bounds one workflow file (real workflows
+	// are tens of KB; the cap stops YAML-bomb / memory abuse
+	// from a hostile checkout).
+	maxWorkflowBytes = 2 << 20
+	// maxWorkflowFiles bounds files parsed from one directory.
+	maxWorkflowFiles = 256
+	// maxMatrixCombinations bounds matrix expansion (GitHub's
+	// own per-job matrix limit is 256).
+	maxMatrixCombinations = 256
+)
+
+func readWorkflowFile(path string) ([]byte, error) {
+	f, err := os.Open(path)
+	if err != nil {
+		return nil, err
+	}
+	defer f.Close()
+	data, err := io.ReadAll(io.LimitReader(f, maxWorkflowBytes+1))
+	if err != nil {
+		return nil, err
+	}
+	if len(data) > maxWorkflowBytes {
+		return nil, fmt.Errorf("workflow file %s exceeds %d bytes", path, maxWorkflowBytes)
+	}
+	return data, nil
+}
+
 // ParseDir reads all *.yml / *.yaml files under dir and merges them.
 func ParseDir(dir string) (*Usage, error) {
 	u := &Usage{
@@ -83,6 +112,7 @@ func ParseDir(dir string) (*Usage, error) {
 	}
 	parseFailed := false
 	parsedFiles := map[string]bool{}
+	fileCount := 0
 	var reusableUses []string
 	for _, e := range entries {
 		if e.IsDir() {
@@ -92,7 +122,13 @@ func ParseDir(dir string) (*Usage, error) {
 		if !strings.HasSuffix(name, ".yml") && !strings.HasSuffix(name, ".yaml") {
 			continue
 		}
-		data, err := os.ReadFile(filepath.Join(dir, name))
+		fileCount++
+		if fileCount > maxWorkflowFiles {
+			parseFailed = true
+			u.Warnings = append(u.Warnings, fmt.Sprintf("more than %d workflow files in %s — showing all differences", maxWorkflowFiles, dir))
+			break
+		}
+		data, err := readWorkflowFile(filepath.Join(dir, name))
 		if err != nil {
 			parseFailed = true
 			u.Warnings = append(u.Warnings, fmt.Sprintf("workflow file %s could not be read (%v) — showing all differences", name, err))
@@ -655,10 +691,20 @@ var matrixBracketRe = regexp.MustCompile(`\$\{\{\s*matrix\[\s*['"]([A-Za-z_][A-Z
 // entries, plus include entries (merged into a matching
 // combination or appended).
 func matrixCombinations(job map[string]interface{}) []map[string]string {
+	combos, _ := matrixCombinationsCapped(job)
+	return combos
+}
+
+// matrixCombinationsCapped is matrixCombinations with an
+// expansion cap: exceeded=true (and no combos) when the
+// cartesian product or include list would exceed
+// maxMatrixCombinations, so a hostile workflow cannot force
+// unbounded allocation.
+func matrixCombinationsCapped(job map[string]interface{}) (combos []map[string]string, exceeded bool) {
 	strategy, _ := asMap(job["strategy"])
 	matrix, ok := asMap(strategy["matrix"])
 	if !ok {
-		return nil
+		return nil, false
 	}
 	var axes []string
 	axisVals := map[string][]string{}
@@ -670,8 +716,11 @@ func matrixCombinations(job map[string]interface{}) []map[string]string {
 		axisVals[k] = asStringList(raw)
 	}
 	sort.Strings(axes)
-	combos := []map[string]string{{}}
+	combos = []map[string]string{{}}
 	for _, axis := range axes {
+		if len(axisVals[axis]) > 0 && len(combos) > maxMatrixCombinations/len(axisVals[axis]) {
+			return nil, true
+		}
 		var next []map[string]string
 		for _, c := range combos {
 			for _, v := range axisVals[axis] {
@@ -734,6 +783,9 @@ func matrixCombinations(job map[string]interface{}) []map[string]string {
 				}
 			}
 			if !merged {
+				if len(combos) >= maxMatrixCombinations {
+					return nil, true
+				}
 				nc := map[string]string{}
 				for k, v := range entry {
 					nc[k] = scalarString(v)
@@ -742,7 +794,7 @@ func matrixCombinations(job map[string]interface{}) []map[string]string {
 			}
 		}
 	}
-	return combos
+	return combos, false
 }
 
 // resolveScriptExpressions substitutes ${{ matrix.KEY }}
@@ -809,7 +861,7 @@ func stepDisplayName(step map[string]interface{}) string {
 // Only run: steps can be run locally — a uses: step returns an
 // error saying so, instead of silently doing nothing.
 func FindStep(file, jobName, stepName string) (*JobInfo, error) {
-	data, err := os.ReadFile(file)
+	data, err := readWorkflowFile(file)
 	if err != nil {
 		return nil, err
 	}
@@ -881,7 +933,10 @@ func FindStep(file, jobName, stepName string) (*JobInfo, error) {
 	}
 	wfDefaults := defaultsRun(wf["defaults"])
 	jobDefaults := defaultsRun(job["defaults"])
-	combos := matrixCombinations(job)
+	combos, matrixExceeded := matrixCombinationsCapped(job)
+	if matrixExceeded {
+		return nil, fmt.Errorf("job %q matrix exceeds %d combinations in %s — refusing to expand it", jobName, maxMatrixCombinations, file)
+	}
 	for _, stepRaw := range steps {
 		step, ok := asMap(stepRaw)
 		if !ok {

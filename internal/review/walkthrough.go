@@ -188,6 +188,7 @@ func mermaidID(s string) string {
 }
 
 func mermaidLabel(s string) string {
+	s = sanitizeMarkdownInline(s)
 	s = strings.ReplaceAll(s, "\"", "'")
 	s = strings.ReplaceAll(s, "[", "(")
 	s = strings.ReplaceAll(s, "]", ")")
@@ -394,7 +395,7 @@ func WalkthroughBodyLinked(res Result, st PRState, linkBase string) string {
 	} else if res.ReviewState == "APPROVE" {
 		b.WriteString("**Approved** — no findings, all checks pass.\n\n")
 	}
-	b.WriteString(res.Summary + "\n")
+	b.WriteString(sanitizeMarkdownBlock(res.Summary) + "\n")
 	if res.EffortMinutes > 0 {
 		b.WriteString(fmt.Sprintf("\nEstimated review effort: ~%d min (risk tier: %s)\n", res.EffortMinutes, res.Tier))
 	}
@@ -464,11 +465,11 @@ func WalkthroughBodyLinked(res Result, st PRState, linkBase string) string {
 	if len(res.ResolvedFindings) > 0 {
 		b.WriteString(fmt.Sprintf("\n### Resolved since last review (%d)\n\n", len(res.ResolvedFindings)))
 		for _, f := range res.ResolvedFindings {
-			b.WriteString(fmt.Sprintf("- ✅ %s:%d %s (%s)\n", f.File, f.Line, escapeCell(f.Title), f.Category))
+			b.WriteString(fmt.Sprintf("- ✅ %s:%d %s (%s)\n", sanitizeMarkdownInline(f.File), f.Line, escapeCell(f.Title), sanitizeMarkdownInline(f.Category)))
 		}
 	}
 	for _, hint := range res.EscalationHint {
-		b.WriteString("\n> " + hint + "\n")
+		b.WriteString("\n> " + sanitizeMarkdownInline(hint) + "\n")
 	}
 	b.WriteString("\n_Commands (PR author): `@localci review` · `@localci explain <finding-id>` · `@localci fix <finding-id>` · `@localci dismiss <finding-id> [note]`_\n")
 	b.WriteString("\n" + stateMarker(st) + "\n")
@@ -476,18 +477,26 @@ func WalkthroughBodyLinked(res Result, st PRState, linkBase string) string {
 }
 
 func escapeCell(s string) string {
-	return strings.ReplaceAll(s, "|", "\\|")
+	return sanitizeMarkdownInline(s)
 }
 
 // fileLink renders a markdown file link when a link base is
 // known, plain path otherwise.
 func fileLink(linkBase, path string, line int) string {
+	// Path is repo-controlled: no comments, mentions, newlines,
+	// or link-breaking brackets in the label.
+	label := sanitizeMarkdownInline(strings.NewReplacer("[", "(", "]", ")").Replace(path))
 	if linkBase == "" {
-		return path
+		return label
 	}
 	url := linkBase + "/" + path
 	if line > 0 {
 		url += fmt.Sprintf("#L%d", line)
 	}
-	return fmt.Sprintf("[%s](%s)", path, url)
+	// A path with spaces/parens would break the markdown link
+	// (and could smuggle a second link): fall back to the label.
+	if strings.ContainsAny(path, " \t\n()[]<>") {
+		return label
+	}
+	return fmt.Sprintf("[%s](%s)", label, url)
 }

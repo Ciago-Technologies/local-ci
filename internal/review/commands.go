@@ -215,7 +215,7 @@ func NewCommands(comments []PRComment, author string, processed []string) []Comm
 // reply on GitHub when the command was on one, a discussion note
 // on GitLab when in a discussion, else a plain PR/MR comment.
 func (p *PRPoster) PostReply(ctx context.Context, cmd Command, body string) error {
-	body = body + "\n\n<!-- localci-reply: " + cmd.Comment.ID + " -->\n"
+	body = body + "\n\n<!-- localci-reply: " + sanitizeMarkerID(cmd.Comment.ID) + " -->\n"
 	switch p.Target.Platform {
 	case "github":
 		if cmd.Comment.ReviewID != 0 {
@@ -369,24 +369,26 @@ var categoryWhy = map[string]string{
 func ExplainFinding(f Finding, fileContent string) string {
 	f = scrubFinding(f)
 	var b strings.Builder
-	b.WriteString(fmt.Sprintf("**[%s] %s** (`%s`, finding `%s`)\n\n", f.Severity, f.Title, f.Category, f.ID))
-	b.WriteString(fmt.Sprintf("Location: `%s:%d` · confidence %.2f · source %s · state %s\n\n", f.File, f.Line, f.Confidence, f.Source, f.State))
+	b.WriteString(fmt.Sprintf("**[%s] %s** (`%s`, finding `%s`)\n\n", f.Severity, sanitizeMarkdownInline(f.Title), sanitizeMarkdownInline(f.Category), sanitizeMarkerID(f.ID)))
+	b.WriteString(fmt.Sprintf("Location: `%s:%d` · confidence %.2f · source %s · state %s\n\n", sanitizeMarkdownInline(f.File), f.Line, f.Confidence, sanitizeMarkdownInline(f.Source), f.State))
 	if why := categoryWhy[f.Category]; why != "" {
 		b.WriteString("Why this matters: " + why + "\n\n")
 	}
-	b.WriteString("Evidence:\n\n```\n" + strings.TrimSpace(f.Evidence) + "\n```\n")
+	ev := strings.TrimSpace(f.Evidence)
+	b.WriteString("Evidence:\n\n" + dynamicFence(ev) + "\n" + ev + "\n" + dynamicFence(ev) + "\n")
 	if fileContent != "" {
-		b.WriteString("\nContext:\n\n```\n" + RedactSecrets(contextAround(fileContent, f.Line, 6)) + "\n```\n")
+		ctxText := RedactSecrets(contextAround(fileContent, f.Line, 6))
+		b.WriteString("\nContext:\n\n" + dynamicFence(ctxText) + "\n" + ctxText + "\n" + dynamicFence(ctxText) + "\n")
 	}
 	if f.State == StateNeedsValidation {
-		b.WriteString("\nThis finding is marked needs-validation. Missing fact: " + f.MissingFact + "\n")
+		b.WriteString("\nThis finding is marked needs-validation. Missing fact: " + sanitizeMarkdownInline(f.MissingFact) + "\n")
 	}
 	if OneClickAllowed(f) {
 		b.WriteString("\nA one-click fix is available: `@localci fix " + f.ID + "`\n")
 	} else if f.Suggestion != "" && f.SuggestionReady && SensitivePath(f.File) && !f.FixVerified {
 		b.WriteString("\nA fix is suggested but one-click application is withheld on this sensitive path until fix verification passes.\n")
 	} else if f.FixNote != "" {
-		b.WriteString("\n" + f.FixNote + "\n")
+		b.WriteString("\n" + sanitizeMarkdownInline(f.FixNote) + "\n")
 	}
 	b.WriteString("\nDisagree? `@localci dismiss " + f.ID + " <note>` teaches LocalCI to stop flagging this pattern.\n")
 	return b.String()

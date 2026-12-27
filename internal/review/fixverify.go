@@ -393,8 +393,15 @@ func defaultFixTestRunner(image string) FixTestRunner {
 	return func(ctx context.Context, dir string, command []string) (int, string, error) {
 		fp, _ := fingerprint.Capture(dir)
 		var out strings.Builder
-		code, err := container.Run(container.Options{
+		// Hardened: the temp tree is PR-head code and the
+		// suggestion is model output — no network, no
+		// capabilities, entrypoint overridden, and the head
+		// Dockerfile never chooses the image (an explicit
+		// operator Image still wins).
+		code, err := container.RunContext(ctx, container.Options{
 			Image: image, Dir: dir, Fingerprint: fp, Command: command,
+			Hardened: true, IgnoreDockerfileImage: true,
+			Timeout: 10 * time.Minute,
 		}, &out, &out)
 		return code, out.String(), err
 	}

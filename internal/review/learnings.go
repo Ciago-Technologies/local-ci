@@ -6,6 +6,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"strings"
 
 	"gopkg.in/yaml.v3"
 )
@@ -75,39 +76,77 @@ func LoadLearningsPR(dir, baseRef string) ([]Learning, error) {
 	return parseLearnings([]byte(content))
 }
 
+// securityCategory reports whether a category is a security
+// class that must never be generalised away: dismissing one
+// instance must not suppress the next SQL injection / secret /
+// XSS / auth removal in the same path.
+func securityCategory(cat string) bool {
+	c := strings.ToLower(cat)
+	for _, kw := range []string{
+		"secret", "credential", "injection", "xss", "csrf", "ssrf",
+		"auth", "security", "traversal", "deserial", "crypto",
+		"password", "token", "vulnerab", "exploit", "rce",
+		"command-exec", "path-traversal", "open-redirect",
+	} {
+		if strings.Contains(c, kw) {
+			return true
+		}
+	}
+	return false
+}
+
+// sourceNameCategory reports whether a learning category is
+// actually a finding source name ("model", "rule:...", a linter
+// name): matching on source would suppress every finding from
+// that source regardless of category, which is never a valid
+// dismissal.
+func sourceNameCategory(cat string) bool {
+	c := strings.ToLower(strings.TrimSpace(cat))
+	return c == "model" || c == "rule" || c == "linter" ||
+		c == "deterministic" || strings.HasPrefix(c, "rule:") ||
+		strings.HasPrefix(c, "linter:")
+}
+
 // Suppressed reports whether a finding matches a learning.
+//
+// Generalised suppression (Generalize, or a legacy entry with no
+// evidence hash) is deliberately narrow:
+//   - the category must be the finding's category, never its
+//     source name;
+//   - a path is required (no repo-wide category dismissal);
+//   - security categories never generalise — they require an
+//     evidence-hash match for the exact dismissed instance.
 func Suppressed(f Finding, learnings []Learning) bool {
 	for _, l := range learnings {
+		if sourceNameCategory(l.Category) {
+			continue
+		}
 		pathMatch := l.Path == "" || MatchGlob(l.Path, f.File)
 		if !pathMatch {
 			continue
 		}
-		catMatch := l.Category == f.Category || l.Category == f.Source
-		hashMatch := l.EvidenceHash != "" && l.EvidenceHash == f.EvidenceHash()
-		if f.Category == "hardcoded-secret" {
-			// Secrets require an evidence-hash match; a
-			// category-only dismissal must never hide a
-			// different leaked credential.
-			if hashMatch && catMatch {
-				return true
-			}
+		catMatch := l.Category == f.Category
+		if !catMatch {
 			continue
 		}
-		switch {
-		case l.Generalize:
-			if catMatch {
-				return true
+		hashMatch := l.EvidenceHash != "" && l.EvidenceHash == f.EvidenceHash()
+		generalised := l.Generalize || l.EvidenceHash == ""
+		if generalised {
+			if l.Path == "" {
+				continue // generalised dismissal requires a path
 			}
-		case l.EvidenceHash != "":
-			if hashMatch && catMatch {
-				return true
+			if securityCategory(f.Category) {
+				// Security findings suppress only on an exact
+				// evidence-hash match, never by category+path.
+				if hashMatch {
+					return true
+				}
+				continue
 			}
-		default:
-			// Hand-edited / legacy entry with no evidence
-			// hash: category+path generalisation.
-			if catMatch {
-				return true
-			}
+			return true
+		}
+		if hashMatch {
+			return true
 		}
 	}
 	return false
@@ -124,6 +163,9 @@ func AppendLearning(dir string, f Finding, note string) error {
 // generalisation choice: generalize=true records a category+path
 // learning that suppresses future findings of the category.
 func AppendLearningGeneralized(dir string, f Finding, note string, generalize bool) error {
+	if generalize && securityCategory(f.Category) {
+		return fmt.Errorf("refusing to generalise dismissal of security category %q: dismissals of security findings apply to the exact instance only", f.Category)
+	}
 	learnings, err := LoadLearnings(dir)
 	if err != nil {
 		return err

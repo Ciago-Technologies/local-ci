@@ -28,10 +28,26 @@ type Job struct {
 	Run func(ctx context.Context, job Job) error
 }
 
-// queueKey serialises work: one job at a time per MR.
+// queueKey serialises work: one job at a time per PROJECT.
+// Jobs for different MRs of one project share one working copy
+// (mirror + checkout + warm index), so per-MR serialisation
+// alone let two MRs race on the same checkout.
 func (j Job) queueKey() string {
+	return j.ProjectPath
+}
+
+// supersedeKey identifies the MR a queued review belongs to: a
+// newer review for the same MR replaces the queued one, without
+// dropping queued reviews for other MRs of the project.
+func (j Job) supersedeKey() string {
 	return j.ProjectPath + "!" + itoa(j.MRIID)
 }
+
+// maxPendingJobs caps queued work: webhook floods (or a stuck
+// provider) must not grow memory without bound. Enqueue returns
+// false at the cap and the webhook answers 503 so the platform
+// retries later.
+const maxPendingJobs = 256
 
 func itoa(n int) string {
 	if n == 0 {
@@ -55,8 +71,9 @@ func itoa(n int) string {
 	return string(b[i:])
 }
 
-// Queue is an in-process job queue: per-MR serialisation (one
-// review per MR at a time), a global concurrency cap, and
+// Queue is an in-process job queue: per-project serialisation
+// (one job per project at a time; MRs of a project share a
+// working copy), a global concurrency cap, a pending cap, and
 // superseding — a queued review job for an MR is replaced by a
 // newer one (the newest head is what matters), while command
 // jobs are never dropped.
@@ -92,15 +109,18 @@ func (q *Queue) Enqueue(job Job) bool {
 		return false
 	}
 	if job.Kind == JobReview {
-		key := job.queueKey()
+		key := job.supersedeKey()
 		kept := q.pending[:0]
 		for _, p := range q.pending {
-			if p.Kind == JobReview && p.queueKey() == key {
+			if p.Kind == JobReview && p.supersedeKey() == key {
 				continue // superseded
 			}
 			kept = append(kept, p)
 		}
 		q.pending = kept
+	}
+	if len(q.pending) >= maxPendingJobs {
+		return false
 	}
 	q.pending = append(q.pending, job)
 	q.cond.Broadcast()
@@ -154,7 +174,7 @@ func (q *Queue) runnableLocked() bool {
 	return q.nextLocked() >= 0
 }
 
-// nextLocked returns the index of the first pending job whose MR
+// nextLocked returns the index of the first pending job whose project
 // is not already running and which fits the global cap.
 func (q *Queue) nextLocked() int {
 	if q.inflight >= q.cap {

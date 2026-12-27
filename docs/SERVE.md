@@ -115,10 +115,10 @@ GitLab ──webhook──▶ localci serve ──▶ queue ──▶ review run
 | `gitlab.web_base` | `https://gitlab.com` | web/clone base |
 | `gitlab.token_env` | `LOCALCI_GITLAB_TOKEN` | env var holding the API token |
 | `projects[].path` | required | allowlisted `group/project` paths (subgroups allowed) |
-| `projects[].clone_url` | derived | clone URL override (tests/self-hosted mirrors) |
+| `projects[].clone_url` | derived | clone URL override (https, loopback http, `file://`, or a local path; no embedded credentials, `ext::`/ssh transports refused; the GitLab token is sent only to the configured GitLab host) |
 | `provider.mode` | see below | `none` \| `service` \| `repo` |
 | `provider.base_url/model/api_key_env/tier/embeddings_model` | — | service-mode model (OpenAI-compatible; Ollama works) |
-| `concurrency` | `2` | global review-job cap (per-MR jobs always serialise) |
+| `concurrency` | `2` | global review-job cap (jobs for one project always serialise — its MRs share a working copy; the pending queue is capped and excess webhooks get 503) |
 | `review_timeout` | `10m` | per-job timeout |
 | `docstrings` | `true` | allow `@localci docstring` |
 | `verify_fixes` | `false` | verify fix suggestions (parse/vet + container tests; needs Docker) |
@@ -160,8 +160,16 @@ rules apply throughout:
 - **Secret redaction**: logs are structured JSON with every
   message/attribute passed through secret redaction plus a
   verbatim scrub of the configured secrets. The GitLab token
-  reaches git via a per-invocation header — it is never
-  written to git config, disk, or logs.
+  reaches git via environment config (`GIT_CONFIG_*`), never
+  argv — it is never written to git config, disk, or logs, and
+  is sent only to https remotes on the configured GitLab host.
+- **Webhook secret length**: secrets shorter than 16 characters
+  are accepted for compatibility but warned about loudly at
+  startup — use a long random secret (32+ chars).
+- **State directories**: per-project state dirs use an injective
+  percent-encoding of the project path. State written by older
+  versions under the previous escaping is not migrated; mirrors
+  re-clone and MR state rebuilds from the walkthrough marker.
 - **Command authorisation**: only the MR author may run
   `@localci` commands (fail-closed when the author is
   unknown).

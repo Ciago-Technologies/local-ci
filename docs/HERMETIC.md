@@ -56,7 +56,13 @@ localci cache prune --older-than 30d
 - hashes of the cache-input files,
 - env assignments as `NAME=sha256(value)` (a value change busts
   the key; values are never stored),
-- the sorted service images.
+- the sorted service images,
+- the working directory and shell, and per-service detail
+  (service name + image + hashed env + ports + health command):
+  the same command in a different workdir/shell, or against a
+  differently named/configured service, is a different run.
+  (Added in the security hardening pass: entries stored before
+  it simply miss once and are re-stored under the new key.)
 
 **Default inputs:** the whole working tree the job reads — every
 git-tracked file plus every untracked non-ignored file
@@ -315,3 +321,15 @@ beside the entry); with verify keys configured, unsigned or
 invalid entries are a cache miss and are evicted — never an
 error, never a blocked run. No keys = unsigned behaviour exactly
 as before. A configured-but-broken key file is a loud error.
+
+The signed content hash covers `result.json`, `log.txt` **and
+the stored artifact tree** (sorted paths + contents, with an
+explicit marker when no artifacts were stored, so removing the
+artifacts directory also invalidates the entry), and
+`project_id` is pinned to `local` at verify time rather than
+trusted from `signature.json`. Compatibility note: entries
+signed before artifacts joined the content hash fail
+verification under the new hash and are miss + evict (the
+designed J2 failure mode), then re-stored signed; a platform
+verifier must adopt the same content definition or it will
+likewise miss those entries.

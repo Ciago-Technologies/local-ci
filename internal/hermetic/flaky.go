@@ -1,7 +1,9 @@
 package hermetic
 
 import (
+	"bytes"
 	"fmt"
+	"io"
 	"os"
 	"path/filepath"
 	"sort"
@@ -265,6 +267,27 @@ func QuarantinePath(dir string) string {
 	return filepath.Join(dir, ".localci", "quarantine.yaml")
 }
 
+const (
+	maxQuarantineBytes   = 256 * 1024
+	maxQuarantineEntries = 10000
+)
+
+func readBoundedQuarantine(path string) ([]byte, error) {
+	f, err := os.Open(path)
+	if err != nil {
+		return nil, err
+	}
+	defer f.Close()
+	data, err := io.ReadAll(io.LimitReader(f, maxQuarantineBytes+1))
+	if err != nil {
+		return nil, err
+	}
+	if len(data) > maxQuarantineBytes {
+		return nil, fmt.Errorf("quarantine %s exceeds %d bytes", path, maxQuarantineBytes)
+	}
+	return data, nil
+}
+
 // LoadQuarantine reads the quarantine list. Missing file =
 // empty. See LoadQuarantineDetailed; this form discards
 // warnings.
@@ -279,7 +302,13 @@ func LoadQuarantine(dir string) ([]QuarantineEntry, error) {
 // the returned list (so callers can note them) but are
 // ignored by every consumer, with a warning here.
 func LoadQuarantineDetailed(dir string) ([]QuarantineEntry, []string, error) {
-	data, err := os.ReadFile(QuarantinePath(dir))
+	// Quarantine decides exit codes: never read it through a
+	// planted symlink, and bound + strict-parse it (unknown
+	// fields are an error, not silently ignored gate config).
+	if err := checkLocalciSymlinks(QuarantinePath(dir)); err != nil {
+		return nil, nil, err
+	}
+	data, err := readBoundedQuarantine(QuarantinePath(dir))
 	if err != nil {
 		if os.IsNotExist(err) {
 			return nil, nil, nil
@@ -287,8 +316,13 @@ func LoadQuarantineDetailed(dir string) ([]QuarantineEntry, []string, error) {
 		return nil, nil, err
 	}
 	var f quarantineFile
-	if err := yaml.Unmarshal(data, &f); err != nil {
+	dec := yaml.NewDecoder(bytes.NewReader(data))
+	dec.KnownFields(true)
+	if err := dec.Decode(&f); err != nil && err != io.EOF {
 		return nil, nil, fmt.Errorf("parsing %s: %w", QuarantinePath(dir), err)
+	}
+	if len(f.Entries) > maxQuarantineEntries {
+		return nil, nil, fmt.Errorf("quarantine %s has %d entries, exceeding the %d cap", QuarantinePath(dir), len(f.Entries), maxQuarantineEntries)
 	}
 	var out []QuarantineEntry
 	var warnings []string
@@ -330,7 +364,10 @@ func SaveQuarantine(dir string, entries []QuarantineEntry) error {
 		}
 	}
 	path := QuarantinePath(dir)
-	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+	if err := ensureStateDir(filepath.Dir(path)); err != nil {
+		return err
+	}
+	if err := checkLocalciSymlinks(path); err != nil {
 		return err
 	}
 	data, err := yaml.Marshal(quarantineFile{Entries: keep})

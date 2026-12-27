@@ -58,7 +58,12 @@ Reads one JSON request on stdin:
   "inputs": {"go.mod": "<sha256 hex>"},
   // or "collect": {"dir": ".", "workflow": "", "globs": []},
   "env_assignments": ["NODE_ENV=production"],
-  "services": ["db=postgres:16", "redis:7"]
+  "services": ["db=postgres:16", "redis:7"],
+  // optional, additive: join the key material when present;
+  // absent = byte-identical to the original contract
+  "workdir": "/work/sub",
+  "shell": "bash",
+  "service_detail": ["db=postgres:16|env=POSTGRES_PASSWORD=<sha256>|ports=5432:5432|health=<sha256>"]
 }
 ```
 
