@@ -16,7 +16,44 @@ import (
 // scrubbed environment (no CI tokens), a timeout, and "--" before
 // file lists; diff paths starting with "-" are refused outright
 // (option injection via crafted filenames).
+//
+// RunLinters is the local mode: the user reviews their own code, so
+// project linter configs load normally. PR/serve mode must use
+// RunLintersMode with prMode=true — there the checkout is untrusted
+// MR-head code and no head config or head code may execute (see
+// RunLintersMode).
 func RunLinters(dir string, cs ChangeSet) []Finding {
+	return RunLintersMode(dir, cs, false)
+}
+
+// RunLintersMode is RunLinters with an explicit trust mode. In PR
+// mode (prMode=true) the checkout is untrusted MR-head code, so
+// every linter is constrained so head content is only ever parsed,
+// never loaded or executed:
+//
+//   - eslint: --no-config-lookup. A flat eslint.config.js (or
+//     .eslintrc.js) is JavaScript; loading it executes MR code as
+//     the review user. With lookup disabled ESLint uses its
+//     default config (parse errors still surface; project rules
+//     do not run — a base-ref config was rejected because its
+//     imports would resolve into head node_modules). The flag
+//     exists since ESLint 8.57; older versions reject it and
+//     produce no findings, which fails closed — the config is
+//     never loaded either way.
+//   - ruff: --isolated --no-fix. Ruff config is data-only (no
+//     plugin execution), but a head pyproject.toml/ruff.toml
+//     could still enable autofix writes or redirect cache/output
+//     paths; isolated mode ignores head config entirely.
+//   - staticcheck and golangci-lint: skipped in PR mode. Both
+//     load and type-check packages through the Go toolchain over
+//     the head tree (go list, module resolution), and
+//     golangci-lint additionally loads custom-linter plugin .so
+//     files named in a head .golangci.yml — direct code execution
+//     from head config. No flag set makes that safe, so the
+//     deterministic rule pack carries Go findings in PR mode.
+//   - gofmt: runs in both modes. It is a pure parser/formatter
+//     with no config file and no code loading.
+func RunLintersMode(dir string, cs ChangeSet, prMode bool) []Finding {
 	var out []Finding
 	var goFiles, jsFiles, pyFiles []string
 	changed := map[string]map[int]bool{}
@@ -61,21 +98,26 @@ func RunLinters(dir string, cs ChangeSet) []Finding {
 		if _, err := exec.LookPath("gofmt"); err == nil {
 			out = append(out, keep(runGofmt(dir, goFiles, byPath))...)
 		}
-		if _, err := exec.LookPath("staticcheck"); err == nil {
-			out = append(out, keep(runStaticcheck(dir))...)
-		}
-		if _, err := exec.LookPath("golangci-lint"); err == nil {
-			out = append(out, keep(runGolangci(dir))...)
+		// staticcheck/golangci-lint load packages (and, for
+		// golangci-lint, config-named plugin .so files) from the
+		// tree: local mode only, never over untrusted PR head.
+		if !prMode {
+			if _, err := exec.LookPath("staticcheck"); err == nil {
+				out = append(out, keep(runStaticcheck(dir))...)
+			}
+			if _, err := exec.LookPath("golangci-lint"); err == nil {
+				out = append(out, keep(runGolangci(dir))...)
+			}
 		}
 	}
 	if len(jsFiles) > 0 {
 		if _, err := exec.LookPath("eslint"); err == nil {
-			out = append(out, keep(runESLint(dir, jsFiles))...)
+			out = append(out, keep(runESLint(dir, jsFiles, prMode))...)
 		}
 	}
 	if len(pyFiles) > 0 {
 		if _, err := exec.LookPath("ruff"); err == nil {
-			out = append(out, keep(runRuff(dir, pyFiles))...)
+			out = append(out, keep(runRuff(dir, pyFiles, prMode))...)
 		}
 	}
 	return out
@@ -234,8 +276,17 @@ func parseESLint(data []byte, dir string) []Finding {
 	return out
 }
 
-func runESLint(dir string, files []string) []Finding {
-	args := append([]string{"-f", "json", "--"}, files...)
+func runESLint(dir string, files []string, prMode bool) []Finding {
+	var args []string
+	if prMode {
+		// Never load MR-head eslint.config.js/.eslintrc.js: flat
+		// and legacy JS configs execute on load. Default config
+		// only; older ESLint without the flag errors out and
+		// yields no findings (fail closed).
+		args = append(args, "--no-config-lookup")
+	}
+	args = append(args, "-f", "json", "--")
+	args = append(args, files...)
 	out, _ := runScrubbed(linterTimeout, dir, "eslint", scrubbedEnv(), args...)
 	return parseESLint(out, dir)
 }
@@ -266,8 +317,15 @@ func parseRuff(data []byte, dir string) []Finding {
 	return out
 }
 
-func runRuff(dir string, files []string) []Finding {
-	args := append([]string{"check", "--output-format", "json", "--"}, files...)
+func runRuff(dir string, files []string, prMode bool) []Finding {
+	args := []string{"check", "--output-format", "json"}
+	if prMode {
+		// Ignore head pyproject.toml/ruff.toml (autofix, cache
+		// and output redirection) and never write fixes.
+		args = append(args, "--isolated", "--no-fix")
+	}
+	args = append(args, "--")
+	args = append(args, files...)
 	out, _ := runScrubbed(linterTimeout, dir, "ruff", scrubbedEnv(), args...)
 	return parseRuff(out, dir)
 }

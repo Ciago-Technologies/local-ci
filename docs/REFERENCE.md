@@ -1,7 +1,7 @@
 # LocalCI reference
 
 Complete command, flag, configuration and rule reference for the
-`localci` binary (v0.17.0). Every flag below is taken from the
+`localci` binary (v0.17.1). Every flag below is taken from the
 binary's own help output (`localci <command> --help`); every rule
 ID is taken from the source (`internal/review/rules.go`,
 `crossfile.go`, `docstring.go`). For the product overview start
@@ -12,7 +12,7 @@ surface see [CONTRACTS.md](CONTRACTS.md).
 
 - `localci --help` prints the full usage summary;
   `localci --version` prints the version (e.g. `localci
-  0.17.0`). Every subcommand accepts `--help` for its own flag
+  0.17.1`). Every subcommand accepts `--help` for its own flag
   list (the source of the tables below).
 
 - One static binary, no daemon required (except `localci serve`,

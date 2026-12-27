@@ -104,7 +104,7 @@ a missing baseline.
 No. The action builds `localci` from source with Go 1.26.11 (the module itself requires Go 1.23+), so it works from `main` / a tag / a branch.
 
 **Which version should I pin?**
-`Ciago-Technologies/local-ci@v0.17.0` — the latest GitHub release.
+`Ciago-Technologies/local-ci@v0.17.1` — the latest GitHub release.
 `@v1` comes at launch, once the API is stable. (The Marketplace
 listing published at v0.4.1 is not currently reachable, checked
 2026-12-02; pinning by tag works the same.)

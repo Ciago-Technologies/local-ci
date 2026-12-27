@@ -306,8 +306,10 @@ func scrubbedEnv(extra ...string) []string {
 // goToolEnv is scrubbedEnv plus the Go toolchain necessities for
 // `go vet` / Go linters. GOPROXY=off keeps repo code from pulling
 // (or exfiltrating via) network fetches during analysis.
+// CGO_ENABLED=0 keeps analysis from invoking a C compiler over
+// repo-controlled cgo directives/preambles.
 func goToolEnv() []string {
-	extra := []string{"GOPROXY=off", "GOTOOLCHAIN=local", "GOFLAGS=-mod=mod", "GIT_TERMINAL_PROMPT=0"}
+	extra := []string{"GOPROXY=off", "GOTOOLCHAIN=local", "GOFLAGS=-mod=mod", "CGO_ENABLED=0", "GIT_TERMINAL_PROMPT=0"}
 	if v := os.Getenv("GOCACHE"); v != "" {
 		extra = append(extra, "GOCACHE="+v)
 	}

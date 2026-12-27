@@ -168,7 +168,16 @@ rules apply throughout:
 - **Subprocess hygiene**: git/linters run with scrubbed
   environments and timeouts; MR code is never executed by the
   review itself (fix verification, when enabled, runs tests
-  in a container).
+  in a container). Linters in PR/serve mode never load MR-head
+  config: eslint runs with `--no-config-lookup` (a head
+  `eslint.config.js` is JavaScript and would execute on load),
+  ruff with `--isolated --no-fix`, and staticcheck /
+  golangci-lint are skipped entirely (they load packages from
+  the head tree, and golangci-lint can load config-named plugin
+  `.so` files). gofmt still runs — it is a pure parser with no
+  config. Trade-off, stated plainly: PR-mode eslint/ruff use
+  default rules, not project rules, and Go linter findings
+  come from the deterministic rule pack only.
 
 ## Deployment
 

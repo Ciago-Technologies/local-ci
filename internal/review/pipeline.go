@@ -81,7 +81,10 @@ func (p *Pipeline) Run(ctx context.Context, cs ChangeSet) (Result, error) {
 	// 1. Deterministic layer: ground truth, never second-guessed.
 	det, skippedLong := RunRulesCounted(cs)
 	res.SkippedLongLines = skippedLong
-	det = append(det, RunLinters(p.Dir, cs)...)
+	// PR mode: linters must never load/execute head config or
+	// head code (eslint.config.js is JavaScript). See
+	// RunLintersMode for the per-linter constraints.
+	det = append(det, RunLintersMode(p.Dir, cs, p.PRMode)...)
 	det = append(det, RunCrossFileRules(cs, p.Index, p.BaseContents)...)
 	detKeys := map[string]bool{}
 	for _, f := range det {

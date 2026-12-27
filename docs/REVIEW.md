@@ -208,9 +208,15 @@ Two more trust-relevant behaviours:
 Subprocesses LocalCI spawns over PR-head code (linters, `go vet`,
 fix-verification probes) run with a scrubbed environment — CI
 tokens are never inherited — plus timeouts and hardened git
-invocations. That limits what hostile head code can reach, but
-it does not make secrets-bearing triggers safe by itself; see
-the trigger guidance under Post-PR review.
+invocations. In PR mode linters never load head config or head
+code: eslint `--no-config-lookup` (head `eslint.config.js` is
+JavaScript and executes on load), ruff `--isolated --no-fix`,
+staticcheck/golangci-lint skipped (package loading over the head
+tree; golangci-lint config can name plugin `.so` files), gofmt
+unchanged (pure parser). Local review of your own code keeps
+full project configs. That limits what hostile head code can
+reach, but it does not make secrets-bearing triggers safe by
+itself; see the trigger guidance under Post-PR review.
 
 **Routed tier** runs the local model everywhere and escalates
 high-risk files (auth, payments, migrations, security-named paths)
@@ -362,9 +368,9 @@ Notes:
   (`pull_request_review_comment`, and `issue_comment` in
   general) run in the base repository's context **with secrets
   available**, even for fork PRs — unlike `pull_request`. The
-  review executes PR-head code paths (project linters, fix
-  verification) with a scrubbed environment, but the LocalCI
-  process itself holds the token and model key, so
+  review parses PR-head code with linters constrained to never
+  load head config/code (see above) and a scrubbed environment,
+  but the LocalCI process itself holds the token and model key, so
   secrets-bearing triggers still need care. Prefer the
   `pull_request` trigger; if you enable comment triggers, put
   the job behind an environment with required reviewers, and
