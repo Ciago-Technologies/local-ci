@@ -21,7 +21,12 @@ GitLab ──webhook──▶ localci serve ──▶ queue ──▶ review run
    user (e.g. `localci-bot`) keeps review comments clearly
    attributed; your own token works to start. (On GitLab Free,
    project access tokens are unavailable — use a personal
-   token. `@localci` commands work either way: the service
+   token, but note the limit: when the token identity equals
+   the MR author, walkthrough state cannot be trusted (the
+   author could forge it), so the service ignores prior state
+   and logs a warning; commands still work via service-side
+   state. A dedicated bot token avoids this. `@localci`
+   commands work either way: the service
    recognises its own output by markers, not by author, so a
    personal token whose identity equals the MR author still
    gets command replies.)

@@ -104,8 +104,8 @@ func parseGitLabEvent(body []byte) (*MREvent, *NoteEvent, error) {
 		if err := json.Unmarshal(body, &ev); err != nil {
 			return nil, nil, fmt.Errorf("decoding MR event: %w", err)
 		}
-		if ev.Project.PathWithNS == "" || ev.ObjectAttr.IID <= 0 {
-			return nil, nil, fmt.Errorf("MR event missing project path or iid")
+		if ev.Project.PathWithNS == "" || ev.Project.ID <= 0 || ev.ObjectAttr.IID <= 0 {
+			return nil, nil, fmt.Errorf("MR event missing project path/id or iid")
 		}
 		return &MREvent{
 			ProjectPath: ev.Project.PathWithNS, ProjectID: ev.Project.ID,
@@ -120,6 +120,9 @@ func parseGitLabEvent(body []byte) (*MREvent, *NoteEvent, error) {
 		}
 		if ev.ObjectAttr.NoteableType != "MergeRequest" || ev.MergeRequest == nil {
 			return nil, nil, nil // comments on issues/commits/snippets: ignore
+		}
+		if ev.Project.PathWithNS == "" || ev.Project.ID <= 0 || ev.MergeRequest.IID <= 0 || ev.ObjectAttr.ID <= 0 {
+			return nil, nil, fmt.Errorf("note event missing project path/id, MR iid or note id")
 		}
 		return nil, &NoteEvent{
 			ProjectPath: ev.Project.PathWithNS, ProjectID: ev.Project.ID,
@@ -241,6 +244,21 @@ func (g *gitlabClient) FetchMR(ctx context.Context, projectID int64, iid int) (*
 		HeadSHA: raw.DiffRefs.HeadSHA, StartSHA: raw.DiffRefs.StartSHA,
 		State: raw.State, WebURL: raw.WebURL,
 	}, nil
+}
+
+// ProjectPath returns path_with_namespace for a numeric project
+// ID (webhook id/path binding verification).
+func (g *gitlabClient) ProjectPath(ctx context.Context, projectID int64) (string, error) {
+	var raw struct {
+		PathWithNS string `json:"path_with_namespace"`
+	}
+	if err := g.get(ctx, fmt.Sprintf("/projects/%d", projectID), &raw); err != nil {
+		return "", err
+	}
+	if raw.PathWithNS == "" {
+		return "", fmt.Errorf("project %d lookup returned no path", projectID)
+	}
+	return raw.PathWithNS, nil
 }
 
 // Identity returns the token owner's username (for --check and

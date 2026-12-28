@@ -22,6 +22,7 @@ package container
 import (
 	"context"
 	"crypto/rand"
+	"crypto/sha256"
 	"encoding/hex"
 	"errors"
 	"fmt"
@@ -272,7 +273,8 @@ func ValidateImageRef(ref string) error {
 		if si == 0 {
 			// Registry host may carry a port.
 			if h, p, ok := strings.Cut(s, ":"); ok {
-				if _, err := strconv.Atoi(p); err != nil || h == "" {
+				port, err := strconv.Atoi(p)
+				if err != nil || h == "" || port < 1 || port > 65535 || strconv.Itoa(port) != p {
 					return fmt.Errorf("invalid image %q: malformed registry port", ref)
 				}
 				s = h
@@ -553,8 +555,8 @@ func BuildArgs(o Options, image string) ([]string, error) {
 	// through the docker client's own environment.
 	for _, e := range o.Env {
 		name, _, _ := strings.Cut(e, "=")
-		if name == "" {
-			continue
+		if name == "" || (clientControlEnv(name) && !strings.EqualFold(name, "HOME")) {
+			continue // client-control names never reach the container either
 		}
 		args = append(args, "-e", name)
 	}
@@ -686,34 +688,76 @@ func ServiceStartArgs(service string) []string {
 	return ServiceStartArgsForSpec(ParseServiceSpec(service))
 }
 
-// ServiceStartArgsForSpec returns the docker argv to start one
-// service detached on the shared localci-net network (aliased
-// by service name, so steps reach it as e.g. "postgres"),
-// including its env, ports and healthcheck.
+// clientControlEnv reports whether a workflow/service env name
+// controls the docker CLIENT itself (daemon endpoint, context,
+// config/credential-helper lookup, plugin/helper search path).
+// Such names must never be settable from workflow/service env:
+// DOCKER_HOST=tcp://attacker or a planted HOME/.docker/config.json
+// would redirect or execute helpers on the host. Only the
+// operator's own environment may set them.
+func clientControlEnv(name string) bool {
+	upper := strings.ToUpper(name)
+	switch upper {
+	case "HOME", "USERPROFILE", "APPDATA", "LOCALAPPDATA",
+		"PATH", "XDG_CONFIG_HOME", "XDG_DATA_HOME":
+		return true
+	}
+	return strings.HasPrefix(upper, "DOCKER_") ||
+		strings.HasPrefix(upper, "BUILDKIT_") ||
+		strings.HasPrefix(upper, "COMPOSE_")
+}
+
 // clientEnv builds the docker client's environment carrying the
-// values for bare -e NAME flags: host env, then HOME=/tmp (when
-// the run sets a host uid), then the run's NAME=VALUE assignments
-// (later wins). Values stay out of argv / `ps` output.
+// values for bare -e NAME flags: host (operator) env, then
+// HOME=/tmp (when the run sets a host uid), then the run's
+// NAME=VALUE assignments (later wins) EXCEPT client-control
+// names (see clientControlEnv), which are stripped so workflow/
+// service env can never redirect the client; a bare -e DOCKER_*
+// then carries only the operator's value, if any. Values stay
+// out of argv / `ps` output.
 func clientEnv(assignments []string, homeTmp bool) []string {
 	env := os.Environ()
 	if homeTmp {
 		env = append(env, "HOME=/tmp")
 	}
 	for _, e := range assignments {
-		if strings.Contains(e, "=") {
+		name, _, ok := strings.Cut(e, "=")
+		if ok && !clientControlEnv(name) {
 			env = append(env, e)
 		}
 	}
 	return env
 }
 
+// ServiceStartArgsForSpec returns the docker argv to start one
+// service detached on the shared localci-net network (aliased
+// by service name, so steps reach it as e.g. "postgres"),
+// including its env, ports and healthcheck. The spec-hash label
+// binds reuse to the full spec (see ensureService).
+
+// serviceSpecHash hashes the full service spec (image, env
+// names+values, ports, health/readiness). Env values are hashed,
+// never stored in the label.
+func serviceSpecHash(spec ServiceSpec) string {
+	h := sha256.New()
+	for _, part := range append([]string{spec.Name, spec.Image, spec.HealthCmd, spec.ReadyTCP, spec.ReadyHTTP},
+		append(append([]string{}, spec.Env...), spec.Ports...)...) {
+		h.Write([]byte(part))
+		h.Write([]byte{0})
+	}
+	return hex.EncodeToString(h.Sum(nil))
+}
+
+const serviceSpecLabel = "localci.spec-hash"
+
 func ServiceStartArgsForSpec(spec ServiceSpec) []string {
 	args := []string{"run", "-d", "--name", spec.ContainerName(),
+		"--label", serviceSpecLabel + "=" + serviceSpecHash(spec),
 		"--network", ServiceNetwork, "--network-alias", spec.Name,
 		"--pids-limit", "1024", "--memory", "4g"}
 	for _, e := range spec.Env {
 		name, _, _ := strings.Cut(e, "=")
-		if name == "" {
+		if name == "" || clientControlEnv(name) {
 			continue
 		}
 		args = append(args, "-e", name) // value via client env, never argv
@@ -1087,6 +1131,7 @@ type serviceState struct {
 	image     string
 	health    string // "", "starting", "healthy", "unhealthy"
 	onNetwork bool   // attached to ServiceNetwork
+	specHash  string // localci.spec-hash label, "" when absent (legacy/foreign)
 }
 
 // inspectService reads a service container's state via docker
@@ -1094,7 +1139,7 @@ type serviceState struct {
 // daemon failures are InfraErrors.
 func inspectService(docker, containerName string) (serviceState, error) {
 	cmd := exec.Command(docker, "inspect", "-f",
-		"{{.State.Running}}|{{.Config.Image}}|{{if .State.Health}}{{.State.Health.Status}}{{end}}|{{range $k, $v := .NetworkSettings.Networks}}{{$k}},{{end}}",
+		"{{.State.Running}}|{{.Config.Image}}|{{if .State.Health}}{{.State.Health.Status}}{{end}}|{{range $k, $v := .NetworkSettings.Networks}}{{$k}},{{end}}|{{index .Config.Labels \"localci.spec-hash\"}}",
 		containerName)
 	var out, errBuf strings.Builder
 	cmd.Stdout = &out
@@ -1126,13 +1171,23 @@ func inspectService(docker, containerName string) (serviceState, error) {
 			}
 		}
 	}
+	if len(parts) > 4 {
+		st.specHash = strings.TrimSpace(parts[4])
+		if st.specHash == "<no value>" {
+			st.specHash = ""
+		}
+	}
 	return st, nil
 }
 
 // ensureService makes sure one service container is running
-// and ready: an already-running container with the same image
-// is reused; a different image under the same name is an
-// error naming both; a stopped container is started.
+// and ready: an existing container is reused/started ONLY when
+// its spec-hash label matches the full requested spec (image,
+// env, ports, health) — same image with different env/ports is
+// a different service and must never be silently reused (stale
+// credentials/ports from another project/run). A mismatch (or a
+// legacy/foreign container with no label) is an error naming
+// the stop command; LocalCI never kills it implicitly.
 func ensureService(docker string, spec ServiceSpec, stderr io.Writer) error {
 	cn := spec.ContainerName()
 	st, err := inspectService(docker, cn)
@@ -1142,6 +1197,9 @@ func ensureService(docker string, spec ServiceSpec, stderr io.Writer) error {
 	if st.exists {
 		if st.image != "" && st.image != spec.Image {
 			return fmt.Errorf("service %s is already running with image %s, but this run needs %s — stop it first with: docker rm -f %s", spec.Name, st.image, spec.Image, cn)
+		}
+		if st.specHash != serviceSpecHash(spec) {
+			return fmt.Errorf("service %s (%s) already exists with a different spec (env/ports/health differ, or it predates spec labelling) — refusing to reuse it; stop it first with: docker rm -f %s", spec.Name, cn, cn)
 		}
 		if st.running {
 			fmt.Fprintf(stderr, "localci run: service %s already running (%s) — reusing\n", spec.Name, cn)

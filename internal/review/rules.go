@@ -174,7 +174,7 @@ func sensitiveSecretName(name string) bool {
 	}
 	for _, s := range segs {
 		switch strings.ToLower(s) {
-		case "key", "secret", "password", "passwd", "token", "credential", "credentials", "auth", "apikey":
+		case "key", "secret", "password", "passwd", "passphrase", "token", "credential", "credentials", "auth", "apikey":
 			return true
 		}
 	}

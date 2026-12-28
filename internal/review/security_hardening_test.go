@@ -21,8 +21,10 @@ func TestAPIKeyEnvAllowlistOperatorPaths(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got := cfg.Provider.APIKey(); got != "review-key" {
-		t.Fatalf("repo api_key_env exfiltrated: %q", got)
+	// Stronger now: a non-loopback base_url chosen only by repo
+	// config receives NO key at all (operator must set the URL).
+	if got := cfg.Provider.APIKey(); got != "" {
+		t.Fatalf("repo-config endpoint received a key: %q", got)
 	}
 	if len(cfg.Warnings) == 0 || !strings.Contains(cfg.Warnings[0], "not allowed from repo config") {
 		t.Fatalf("expected clear warning, got %v", cfg.Warnings)

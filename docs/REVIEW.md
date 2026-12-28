@@ -159,6 +159,14 @@ silently ignored.
   `LOCALCI_REVIEW_ALLOW_PRIVATE=1` only for a self-hosted LAN
   endpoint you operate. Redirects stay on the original
   host:port and never downgrade https.
+- The API key is sent only to **loopback** endpoints or to a
+  `base_url` the **operator** chose (`LOCALCI_REVIEW_BASE_URL` /
+  `LOCALCI_REVIEW_FRONTIER_BASE_URL` env, or the serve service's
+  own config). A non-loopback `base_url` that only repo config
+  chose never receives the key (with a warning): cloning a
+  hostile repo and running `localci review` must not exfiltrate
+  `LOCALCI_REVIEW_API_KEY` to the repo's endpoint. To use a
+  hosted provider, set the base URL via env as the operator.
 - `api_key_env` may not name CI/platform credentials
   (`GITHUB_TOKEN`, `GH_TOKEN`, `CI_JOB_TOKEN`,
   `LOCALCI_GITLAB_TOKEN`, `GITLAB_TOKEN`, `AWS_*`): a config that
@@ -186,7 +194,13 @@ available, defaults plus environment overrides apply.
 Walkthrough state (incremental re-review, dismissals) is accepted
 only from comments authored by the token's own identity, and the
 stored head SHA must be a reachable commit — otherwise the
-review starts fresh rather than trusting forged state.
+review starts fresh rather than trusting forged state. With a
+**personal token** (token identity == PR/MR author) state is
+never trusted — the author could forge the marker — and LocalCI
+warns and re-reviews in full; use a dedicated bot/project token.
+In PR/serve mode the repo index is also rebuilt from file
+contents: a committed `.localci/index` (symbols or embeddings)
+is never trusted from the untrusted checkout.
 
 One-click suggestions on sensitive paths (auth, payments, crypto,
 migrations, CI config) are posted only when fix verification

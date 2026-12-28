@@ -11,6 +11,7 @@
 package main
 
 import (
+	"bufio"
 	"context"
 	"encoding/json"
 	"flag"
@@ -32,7 +33,7 @@ import (
 	"github.com/Ciago-Technologies/local-ci/internal/workflow"
 )
 
-const version = "0.17.2"
+const version = "0.17.3"
 
 func main() {
 	if len(os.Args) < 2 {
@@ -709,7 +710,7 @@ func runRunImpl(args []string) (int, *failureInfo) {
 	// nothing, records nothing, and exits 0.
 	if *dryRun {
 		if *useCache {
-			entry, _, found, err := hermetic.CacheGet(cdir, cacheKey)
+			entry, _, found, err := hermetic.CacheGetBound(cdir, cacheKey, hermetic.CacheEntry{Job: job, Command: opts.Command, Script: opts.Script, Image: resolvedImage, FingerprintHash: fpHash})
 			if err != nil {
 				fmt.Fprintf(os.Stderr, "localci run: %v\n", err)
 				return 2, &failureInfo{kind: errKindInfra, msg: err.Error()}
@@ -731,7 +732,7 @@ func runRunImpl(args []string) (int, *failureInfo) {
 	}
 
 	if *useCache {
-		entry, log, found, err := hermetic.CacheGet(cdir, cacheKey)
+		entry, log, found, err := hermetic.CacheGetBound(cdir, cacheKey, hermetic.CacheEntry{Job: job, Command: opts.Command, Script: opts.Script, Image: resolvedImage, FingerprintHash: fpHash})
 		if err != nil {
 			fmt.Fprintf(os.Stderr, "localci run: %v\n", err)
 			return 2, &failureInfo{kind: errKindInfra, msg: err.Error()}
@@ -1208,6 +1209,11 @@ func runFlaky(args []string) int {
 
 // runReplay wraps runReplayImpl with the CCR-2 structured
 // error line (opt-in --error-json / LOCALCI_ERROR_JSON=1).
+func stdinIsTerminal() bool {
+	info, err := os.Stdin.Stat()
+	return err == nil && info.Mode()&os.ModeCharDevice != 0
+}
+
 func runReplay(args []string) int {
 	rep := newErrorReporter(args)
 	code, fail := runReplayImpl(args)
@@ -1227,6 +1233,7 @@ func runReplayImpl(args []string) (int, *failureInfo) {
 	jobName := fs.String("job", "", "job name (replay its latest command under its failed run's environment; with --fingerprint, the fingerprint file supplies the environment)")
 	image := fs.String("image", "", "container image override")
 	dryRun := fs.Bool("dry-run", false, "print the docker command instead of running it")
+	replayYes := fs.Bool("yes", false, "confirm executing a --from-platform bundle command (bundles are unauthenticated; without --yes or LOCALCI_REPLAY_YES=1, a terminal prompt is required and non-terminal runs refuse)")
 	replayTimeout := fs.Duration("timeout", 0, "container run timeout (default 2h; the container is removed on expiry)")
 	_ = fs.Bool("error-json", false, "on failure, emit one final structured error line (localci-error: {json}) to stderr; exit codes unchanged")
 	var envs envFlag
@@ -1386,12 +1393,29 @@ func runReplayImpl(args []string) (int, *failureInfo) {
 	fmt.Fprintf(os.Stderr, "localci replay: job %q in %s (recorded fingerprint %s)\n",
 		job, img, fingerprint.ShortHash(fp))
 	// The recorded command comes from history/bundle data: show
-	// exactly what will execute before it runs (no interactive
-	// prompt — replay is scriptable; --dry-run previews the
-	// full docker command without executing anything).
+	// exactly what will execute before it runs.
 	fmt.Fprintf(os.Stderr, "localci replay: command to execute: %s\n", strings.Join(command, " "))
 	if !*dryRun {
 		fmt.Fprintln(os.Stderr, "localci replay: note: re-run with --dry-run to preview without executing")
+	}
+	// A platform bundle is unauthenticated input: its command
+	// must never execute on a bare invocation. --yes or
+	// LOCALCI_REPLAY_YES=1 confirms (scriptable); otherwise a
+	// terminal prompt is required and non-terminal runs refuse.
+	// History/fingerprint replays are the operator's own records
+	// and keep the scriptable no-prompt behaviour.
+	if *fromPlatform != "" && !*dryRun && !*replayYes && os.Getenv("LOCALCI_REPLAY_YES") != "1" {
+		if !stdinIsTerminal() || *fromPlatform == "-" {
+			msg := "refusing to execute an unauthenticated --from-platform bundle command without confirmation: pass --yes or set LOCALCI_REPLAY_YES=1 (or use --dry-run to preview)"
+			fmt.Fprintln(os.Stderr, "localci replay: "+msg)
+			return 2, &failureInfo{kind: errKindUsage, msg: msg}
+		}
+		fmt.Fprint(os.Stderr, "localci replay: this command comes from an unauthenticated bundle and will run in a container with your working tree mounted read-write. Execute it? [y/N] ")
+		answer, _ := bufio.NewReader(os.Stdin).ReadString('\n')
+		if a := strings.ToLower(strings.TrimSpace(answer)); a != "y" && a != "yes" {
+			fmt.Fprintln(os.Stderr, "localci replay: not confirmed — nothing executed")
+			return 2, &failureInfo{kind: errKindUsage, msg: "replay not confirmed"}
+		}
 	}
 
 	// Capture the current environment BEFORE the replay run:
@@ -1747,7 +1771,13 @@ func runReview(args []string) int {
 		if embedder != nil {
 			emb = embedder
 		}
-		ix, stats, err := review.BuildOrRefreshIndex(ctx, *dir, cfg, emb)
+		// PR mode: the checkout is untrusted — never reuse a
+		// committed/planted .localci/index; rebuild from contents.
+		buildIndex := review.BuildOrRefreshIndex
+		if *pr {
+			buildIndex = review.BuildOrRefreshIndexUntrusted
+		}
+		ix, stats, err := buildIndex(ctx, *dir, cfg, emb)
 		if err != nil && ix == nil {
 			fmt.Fprintf(os.Stderr, "localci review: repo index unavailable (%v) — continuing without context\n", err)
 		} else {
@@ -1816,7 +1846,7 @@ func runReview(args []string) int {
 		// can reference this run's findings; processed IDs are
 		// recorded in the state the walkthrough persists.
 		for _, cmd := range commands {
-			prevState.ProcessedCommands = append(prevState.ProcessedCommands, cmd.Comment.ID)
+			review.AddProcessedCommand(&prevState, cmd.Comment.ID)
 			switch cmd.Kind {
 			case review.CmdReview:
 				_ = poster.PostReply(ctx, cmd, "Full re-review requested — running it now; results are in the walkthrough comment.")

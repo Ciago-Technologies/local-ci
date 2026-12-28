@@ -41,7 +41,7 @@ Respond with ONLY a JSON object: {"doc":"the doc comment text, without comment m
 func (p *HTTPProvider) Docstring(ctx context.Context, req DocstringRequest) (string, error) {
 	user := fmt.Sprintf("Language: %s\nSymbol: %s (%s)\nSignature: %s\n\nSource:\n%s",
 		req.Language, req.Symbol.Name, req.Symbol.Kind, req.Signature, req.Body)
-	content, err := p.chatJSON(ctx, docstringSystemPrompt, p.maybeRedact(user), func(s string) error {
+	content, err := p.chatJSON(ctx, docstringSystemPrompt+untrustedDataRule, p.maybeRedact(wrapUntrusted(user)), func(s string) error {
 		var probe struct {
 			Doc string `json:"doc"`
 		}

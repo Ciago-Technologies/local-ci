@@ -75,8 +75,9 @@ func TestRun_ServiceNameCollision(t *testing.T) {
 
 func TestRun_ServiceReuse(t *testing.T) {
 	bin := t.TempDir()
+	hash := serviceSpecHash(ServiceSpec{Name: "postgres", Image: "postgres:16"})
 	script := "#!/bin/sh\necho \"$@\" >> \"" + filepath.Join(bin, "calls.txt") + "\"\n" +
-		"if [ \"$1\" = \"inspect\" ]; then echo \"true|postgres:16|\"; exit 0; fi\n" +
+		"if [ \"$1\" = \"inspect\" ]; then echo \"true|postgres:16||localci-net,|" + hash + "\"; exit 0; fi\n" +
 		"exit 0\n"
 	if err := os.WriteFile(filepath.Join(bin, "docker"), []byte(script), 0o755); err != nil {
 		t.Fatal(err)

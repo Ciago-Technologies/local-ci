@@ -774,7 +774,7 @@ func corruptReason(cacheDir, name string) string {
 	if !validCacheKey(name) {
 		return "invalid entry name"
 	}
-	data, err := os.ReadFile(filepath.Join(entryDir(cacheDir, name), "result.json"))
+	data, err := readFileCapped(filepath.Join(entryDir(cacheDir, name), "result.json"), maxCacheResultBytes)
 	if err != nil {
 		if os.IsNotExist(err) {
 			return "partial entry (missing result.json)"
@@ -795,7 +795,64 @@ func corruptReason(cacheDir, name string) string {
 	if e.CreatedAt.IsZero() {
 		return "missing created_at (partial entry)"
 	}
+	if e.ExitCode < 0 || e.ExitCode > 255 {
+		return fmt.Sprintf("exit_code %d out of range 0-255 (corrupt/forged entry)", e.ExitCode)
+	}
+	if e.DurationMS < 0 {
+		return "negative duration_ms (corrupt/forged entry)"
+	}
 	return ""
+}
+
+// maxCacheResultBytes caps result.json reads: a planted entry
+// must not exhaust memory. Inputs/tests for real jobs fit well
+// under this.
+const maxCacheResultBytes = 32 << 20
+
+// readFileCapped reads at most capBytes; larger = error.
+func readFileCapped(path string, capBytes int64) ([]byte, error) {
+	f, err := os.Open(path)
+	if err != nil {
+		return nil, err
+	}
+	defer f.Close()
+	data, err := io.ReadAll(io.LimitReader(f, capBytes+1))
+	if err != nil {
+		return nil, err
+	}
+	if int64(len(data)) > capBytes {
+		return nil, fmt.Errorf("%s exceeds %d bytes", path, capBytes)
+	}
+	return data, nil
+}
+
+// readLogTailCapped reads only the last MaxCacheLogBytes of a
+// stored log (plus truncation marker when capped), however
+// large a planted log.txt is.
+func readLogTailCapped(path string) string {
+	f, err := os.Open(path)
+	if err != nil {
+		return ""
+	}
+	defer f.Close()
+	info, err := f.Stat()
+	if err != nil || !info.Mode().IsRegular() {
+		return ""
+	}
+	size := info.Size()
+	if size > MaxCacheLogBytes {
+		if _, err := f.Seek(size-MaxCacheLogBytes, io.SeekStart); err != nil {
+			return ""
+		}
+	}
+	data, err := io.ReadAll(io.LimitReader(f, MaxCacheLogBytes))
+	if err != nil {
+		return ""
+	}
+	if size > MaxCacheLogBytes {
+		return fmt.Sprintf("[localci: log truncated — showing last %d of %d bytes]\n", MaxCacheLogBytes, size) + string(data)
+	}
+	return string(data)
 }
 
 // CacheGet loads a cache entry and its log. found=false means a
@@ -822,7 +879,7 @@ func CacheGet(cacheDir, key string) (entry *CacheEntry, log string, found bool, 
 	if reason := corruptReason(cacheDir, key); reason != "" {
 		return nil, "", false, nil // corrupt/partial: miss
 	}
-	data, err := os.ReadFile(filepath.Join(entryDir(cacheDir, key), "result.json"))
+	data, err := readFileCapped(filepath.Join(entryDir(cacheDir, key), "result.json"), maxCacheResultBytes)
 	if err != nil {
 		return nil, "", false, nil
 	}
@@ -838,8 +895,39 @@ func CacheGet(cacheDir, key string) (entry *CacheEntry, log string, found bool, 
 		_ = removeAllState(entryDir(cacheDir, key))
 		return nil, "", false, nil
 	}
-	logData, _ := os.ReadFile(filepath.Join(entryDir(cacheDir, key), "log.txt"))
-	return &e, string(logData), true, nil
+	return &e, readLogTailCapped(filepath.Join(entryDir(cacheDir, key), "log.txt")), true, nil
+}
+
+// CacheGetBound is CacheGet plus binding verification: the
+// stored entry's job/command/script/image/fingerprint must
+// match the current run's, otherwise it is a miss. The key is a
+// hash of that material, but a planted/forged entry directory
+// (shared cache, restored backup, another job's entry copied
+// under this key) must never replay a different job's outcome
+// under this key. Empty expected fields are not compared
+// (legacy callers); command is compared element-wise when set.
+func CacheGetBound(cacheDir, key string, expect CacheEntry) (entry *CacheEntry, log string, found bool, err error) {
+	entry, log, found, err = CacheGet(cacheDir, key)
+	if err != nil || !found {
+		return entry, log, found, err
+	}
+	if expect.Job != "" && entry.Job != expect.Job ||
+		expect.FingerprintHash != "" && entry.FingerprintHash != expect.FingerprintHash ||
+		expect.Image != "" && entry.Image != expect.Image ||
+		entry.Script != expect.Script && len(expect.Command) > 0 {
+		return nil, "", false, nil
+	}
+	if len(expect.Command) > 0 {
+		if len(entry.Command) != len(expect.Command) {
+			return nil, "", false, nil
+		}
+		for i := range expect.Command {
+			if entry.Command[i] != expect.Command[i] {
+				return nil, "", false, nil
+			}
+		}
+	}
+	return entry, log, true, nil
 }
 
 // MaxCacheLogBytes caps the log stored with a cache entry: the
@@ -1097,8 +1185,8 @@ func CacheRestoreArtifacts(cacheDir, key, destDir string) (bool, error) {
 		return false, err
 	}
 	for _, part := range strings.Split(absDest, string(filepath.Separator)) {
-		if part == ".git" || part == ".github" {
-			return false, fmt.Errorf("refusing to restore artifacts into %s: destinations inside .git/.github are not allowed", destDir)
+		if part == ".git" || part == ".github" || part == ".localci" {
+			return false, fmt.Errorf("refusing to restore artifacts into %s: destinations inside .git/.github/.localci are not allowed", destDir)
 		}
 	}
 	if err := checkLocalciSymlinks(destDir); err != nil {
@@ -1134,6 +1222,12 @@ func CacheRestoreArtifacts(cacheDir, key, destDir string) (bool, error) {
 	}
 	newSet := map[string]bool{}
 	for _, f := range newFiles {
+		if protectedArtifactPath(f) {
+			return false, fmt.Errorf("refusing to restore artifacts: entry lists protected path %q (.git/.github/.localci are never restored)", f)
+		}
+		if _, err := safeJoin(destDir, f); err != nil {
+			return false, fmt.Errorf("refusing to restore artifacts: entry lists escaping path %q", f)
+		}
 		newSet[f] = true
 	}
 	// Remove only files the previous restore provably placed
@@ -1143,8 +1237,8 @@ func CacheRestoreArtifacts(cacheDir, key, destDir string) (bool, error) {
 	if prev, err := readArtifactsManifest(destDir); err == nil {
 		for _, pf := range prev.Files {
 			f := pf.Path
-			if newSet[f] || f == artifactsMarker || pf.SHA256 == "" {
-				continue
+			if newSet[f] || f == artifactsMarker || pf.SHA256 == "" || protectedArtifactPath(f) {
+				continue // manifest deletion never touches protected paths
 			}
 			target, err := safeJoin(destDir, f)
 			if err != nil {
@@ -1164,7 +1258,10 @@ func CacheRestoreArtifacts(cacheDir, key, destDir string) (bool, error) {
 			_ = os.Remove(target)
 		}
 	}
-	copied, _, err := copyTreeWithReport(src, destDir)
+	// Copy ONLY manifest-listed files: extra files planted in
+	// the entry's artifacts tree after storing (or by a forged
+	// entry) are not restored.
+	copied, err := copyListedFiles(src, destDir, newFiles)
 	if err != nil {
 		return false, err
 	}
@@ -1211,12 +1308,9 @@ func readArtifactsManifest(destDir string) (artifactsManifest, error) {
 	} else if info.Mode()&os.ModeSymlink != 0 {
 		return m, fmt.Errorf("artifacts marker is a symlink")
 	}
-	data, err := os.ReadFile(markerPath)
+	data, err := readFileCapped(markerPath, 4<<20)
 	if err != nil {
 		return m, err
-	}
-	if len(data) > 4<<20 {
-		return m, fmt.Errorf("artifacts manifest too large")
 	}
 	if err := json.Unmarshal(data, &m); err != nil {
 		return m, err
@@ -1238,6 +1332,64 @@ func listTreeFiles(root string) ([]string, error) {
 	})
 	sort.Strings(out)
 	return out, err
+}
+
+// copyListedFiles copies exactly the listed slash-relative
+// files from src to dst with the same symlink/escape guards as
+// copyTreeWithReport. A listed file missing from src, symlinked,
+// or protected is an error (the entry does not match its
+// manifest — fail closed rather than restore a subset silently).
+func copyListedFiles(src, dst string, files []string) ([]string, error) {
+	var copied []string
+	for _, rel := range files {
+		if protectedArtifactPath(rel) {
+			return nil, fmt.Errorf("refusing to copy protected artifact path %q", rel)
+		}
+		srcPath, err := safeJoin(src, rel)
+		if err != nil {
+			return nil, err
+		}
+		target, err := safeJoin(dst, rel)
+		if err != nil {
+			return nil, err
+		}
+		if symlinkUnder(src, rel) || symlinkUnder(dst, rel) {
+			return nil, fmt.Errorf("refusing to copy artifact %q through a symlink", rel)
+		}
+		info, err := os.Lstat(srcPath)
+		if err != nil {
+			return nil, fmt.Errorf("artifact %q listed in manifest but missing from entry: %w", rel, err)
+		}
+		if !info.Mode().IsRegular() {
+			return nil, fmt.Errorf("artifact %q is not a regular file", rel)
+		}
+		if err := os.MkdirAll(filepath.Dir(target), 0o755); err != nil {
+			return nil, err
+		}
+		if symlinkUnder(dst, rel) {
+			return nil, fmt.Errorf("refusing to overwrite symlink at %s", rel)
+		}
+		if err := copyFileStream(srcPath, target, info.Mode().Perm()); err != nil {
+			return nil, err
+		}
+		copied = append(copied, filepath.ToSlash(rel))
+	}
+	sort.Strings(copied)
+	return copied, nil
+}
+
+// protectedArtifactPath reports whether a slash-relative
+// artifact path touches VCS/workflow/LocalCI state at any
+// depth (.git, .github, .localci). Restored artifacts must
+// never rewrite those, however the entry/manifest was crafted.
+func protectedArtifactPath(rel string) bool {
+	for _, seg := range strings.Split(filepath.ToSlash(rel), "/") {
+		switch strings.ToLower(seg) {
+		case ".git", ".github", ".localci":
+			return true
+		}
+	}
+	return false
 }
 
 // copyTree copies regular files from src to dst. See
@@ -1266,6 +1418,13 @@ func copyTreeWithReport(src, dst string) (copied, skipped []string, err error) {
 		}
 		if rel == "." {
 			return os.MkdirAll(dst, 0o755)
+		}
+		if protectedArtifactPath(rel) {
+			if d.IsDir() {
+				return filepath.SkipDir
+			}
+			skipped = append(skipped, filepath.ToSlash(rel))
+			return nil // never store/restore VCS/workflow/state paths
 		}
 		target, err := safeJoin(dst, rel)
 		if err != nil {
@@ -1479,6 +1638,12 @@ func ParseAge(s string) (time.Duration, error) {
 		}
 		if n < 0 {
 			return 0, fmt.Errorf("invalid age %q: negative ages are not allowed", s)
+		}
+		// Bound BEFORE multiplying: n*7 overflows int64 for
+		// huge week counts and could wrap to a small/negative
+		// age that passes the cap.
+		if unit == 'w' && n > maxAgeDays/7 {
+			return 0, fmt.Errorf("invalid age %q: too large (maximum %dd)", s, maxAgeDays)
 		}
 		days := n
 		if unit == 'w' {

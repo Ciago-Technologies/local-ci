@@ -6,6 +6,7 @@ import (
 	"io"
 	"math"
 	"os"
+	pathpkg "path"
 	"path/filepath"
 	"regexp"
 	"strconv"
@@ -58,6 +59,21 @@ type ProviderConfig struct {
 	// never redirect an unrelated secret (OPENAI_API_KEY,
 	// LOCALCI_WEBHOOK_SECRET, a CI token, ...) to its base_url.
 	apiKeyEnvOperator string
+	// baseURLOperator records that BaseURL was chosen by the
+	// operator (LOCALCI_REVIEW_*_BASE_URL env or the serve
+	// service's own config), not by a repo-committed file.
+	// APIKey refuses to send a key to a non-loopback base_url
+	// that only repo config chose: cloning a hostile repo and
+	// running `localci review` must not exfiltrate
+	// LOCALCI_REVIEW_API_KEY to the repo's endpoint.
+	baseURLOperator bool
+}
+
+// WithOperatorBaseURL marks BaseURL as operator-chosen (serve
+// config), allowing the API key to be sent to it.
+func (p ProviderConfig) WithOperatorBaseURL() ProviderConfig {
+	p.baseURLOperator = true
+	return p
 }
 
 // WithOperatorAPIKeyEnv returns a copy whose key env var was
@@ -107,6 +123,14 @@ func sanitizeAPIKeyEnv(name string) (string, string) {
 // variable; a custom name is honoured only when the operator set
 // it through WithOperatorAPIKeyEnv / LOCALCI_REVIEW_API_KEY_ENV.
 func (p ProviderConfig) APIKey() string {
+	if !p.baseURLOperator && p.BaseURL != "" && !isLoopbackURL(p.BaseURL) {
+		// Repo-config-chosen remote endpoint: never send the
+		// operator's key there. The operator opts in by setting
+		// LOCALCI_REVIEW_BASE_URL (or the serve config), which
+		// marks the URL operator-chosen. Loopback endpoints
+		// (local Ollama) are unaffected.
+		return ""
+	}
 	if p.apiKeyValue != "" {
 		return p.apiKeyValue
 	}
@@ -346,6 +370,7 @@ func parseConfig(data []byte, source string) (Config, error) {
 	// over any file (base or local).
 	if v := os.Getenv("LOCALCI_REVIEW_BASE_URL"); v != "" {
 		cfg.Provider.BaseURL = v
+		cfg.Provider.baseURLOperator = true
 	}
 	if v := os.Getenv("LOCALCI_REVIEW_MODEL"); v != "" {
 		cfg.Provider.Model = v
@@ -375,6 +400,7 @@ func parseConfig(data []byte, source string) (Config, error) {
 			cfg.Frontier = &ProviderConfig{}
 		}
 		cfg.Frontier.BaseURL = v
+		cfg.Frontier.baseURLOperator = true
 	}
 	if cfg.Frontier != nil {
 		if v := os.Getenv("LOCALCI_REVIEW_FRONTIER_MODEL"); v != "" {
@@ -420,6 +446,15 @@ func parseConfig(data []byte, source string) (Config, error) {
 		}
 		if cfg.Frontier.Model == "" {
 			cfg.Frontier.Model = cfg.Provider.Model
+		}
+	}
+	for _, pc := range []struct {
+		name string
+		p    *ProviderConfig
+	}{{"provider", &cfg.Provider}, {"frontier", cfg.Frontier}} {
+		if pc.p != nil && !pc.p.baseURLOperator && pc.p.BaseURL != "" && !isLoopbackURL(pc.p.BaseURL) &&
+			(os.Getenv(defaultAPIKeyEnv) != "" || os.Getenv("LOCALCI_REVIEW_FRONTIER_API_KEY") != "" || pc.p.apiKeyEnvOperator != "") {
+			cfg.Warnings = append(cfg.Warnings, pc.name+": base_url is a non-loopback endpoint chosen by repo config; the API key will NOT be sent to it (set LOCALCI_REVIEW_BASE_URL / LOCALCI_REVIEW_FRONTIER_BASE_URL as the operator to allow it)")
 		}
 	}
 	// base_url validation (all modes).
@@ -599,7 +634,7 @@ func MatchGlob(pattern, path string) bool {
 	pattern = filepath.ToSlash(pattern)
 	path = filepath.ToSlash(path)
 	if !strings.Contains(pattern, "/") {
-		ok, _ := filepath.Match(pattern, filepath.Base(path))
+		ok, _ := pathpkg.Match(pattern, pathpkg.Base(path))
 		return ok
 	}
 	patSegs := strings.Split(pattern, "/")
@@ -631,7 +666,7 @@ func matchSegments(pat, path []string) bool {
 				dp[i][j] = false
 				continue
 			}
-			ok, _ := filepath.Match(pat[i], path[j])
+			ok, _ := pathpkg.Match(pat[i], path[j]) // path.Match: backslash escapes metachars on every OS
 			dp[i][j] = ok && dp[i+1][j+1]
 		}
 	}

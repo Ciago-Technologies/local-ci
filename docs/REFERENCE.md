@@ -1,7 +1,7 @@
 # LocalCI reference
 
 Complete command, flag, configuration and rule reference for the
-`localci` binary (v0.17.2). Every flag below is taken from the
+`localci` binary (v0.17.3). Every flag below is taken from the
 binary's own help output (`localci <command> --help`); every rule
 ID is taken from the source (`internal/review/rules.go`,
 `crossfile.go`, `docstring.go`). For the product overview start
@@ -12,7 +12,7 @@ surface see [CONTRACTS.md](CONTRACTS.md).
 
 - `localci --help` prints the full usage summary;
   `localci --version` prints the version (e.g. `localci
-  0.17.2`). Every subcommand accepts `--help` for its own flag
+  0.17.3`). Every subcommand accepts `--help` for its own flag
   list (the source of the tables below).
 
 - One static binary, no daemon required (except `localci serve`,
@@ -152,6 +152,33 @@ image, the repo Dockerfile, the job's `runs-on` label, then
 (`run` needs a Linux Docker host; on Windows use Docker
 Desktop/WSL).
 
+Security notes (labelled limits):
+
+- The repo is mounted **read-write** at `/work` in local runs:
+  the command can modify your working tree, including
+  `.localci/` state. There is no state isolation between the
+  container and the host checkout — only run commands you would
+  run locally. (Hardened fix-verification runs use the same
+  mount with network/capability limits; the warning is printed
+  on every local run.)
+- Workflow/service env can never control the Docker client:
+  `DOCKER_*`, `BUILDKIT_*`, `COMPOSE_*`, `PATH`, `HOME` and
+  similar client-control names from workflow/service env are
+  stripped before reaching the client (only your own shell env
+  may set them) and are not passed into containers.
+- Service containers are reused only when their full spec
+  (image, env, ports, health) matches the `localci.spec-hash`
+  label recorded at start. A same-name container with a
+  different spec (or no label) is refused with the
+  `docker rm -f` command to stop it — never silently reused,
+  never killed implicitly.
+- Matrix values are substituted into workflow `run:` scripts
+  verbatim, exactly as GitHub Actions does: a matrix value
+  containing shell metacharacters is shell code in that step.
+  LocalCI does not quote or reject them (quoting would break
+  legitimate shell fragments in matrix values) — treat workflow
+  files as code, because they are.
+
 Every real (non-dry-run) run is recorded in
 `.localci/history.jsonl` against the fingerprint it ran under —
 that record powers `flaky` and `replay`. The cache key is
@@ -233,6 +260,7 @@ localci replay --from-platform bundle.json [--step STEP] [--jobspec spec.json] [
 | `-job` | string | — | Job name: replay its latest command under its failed run's environment. With `-fingerprint`, the fingerprint file supplies the environment |
 | `-fingerprint` | string | — | CI fingerprint JSON to replay against |
 | `-from-platform` | string | — | Platform replay bundle JSON (JobResult v1.2); `-` reads stdin |
+| `-yes` | bool | false | Confirm executing a `-from-platform` bundle command (see below) |
 | `-step` | string | first failed step | With `-from-platform`: step to replay |
 | `-jobspec` | string | — | With `-from-platform`: JobSpec JSON supplying job name / step echoes for pre-v1.2 bundles |
 | `-image` | string | — | Container image override |
@@ -249,6 +277,12 @@ do not carry exactly one command/script echo is rejected with
 no partial records; replay never guesses the command it is
 about to run. Bundle shape: [Platform bundle](#platform-bundle-jobresult-v12)
 and [CONTRACTS.md](CONTRACTS.md#platform-bundle-replay-phase-1-since-v0140).
+Bundles are **unauthenticated**: anyone can craft one whose
+command does anything. Executing a bundle therefore requires
+confirmation — `-yes`, `LOCALCI_REPLAY_YES=1`, or answering the
+terminal prompt; non-terminal runs without `-yes`/env refuse
+(exit 2). `-dry-run` previews without confirmation. History and
+fingerprint replays (your own records) need no confirmation.
 
 Exit codes: the replayed command's exit code; `2` for
 usage/infra errors (including a rejected bundle).
@@ -418,7 +452,13 @@ posted are not re-posted, and resolved findings are reported.
   only after merge. GitHub: `GITHUB_TOKEN` (or the Action's
   token); GitLab: `LOCALCI_GITLAB_TOKEN` (a project access
   token with `api` scope — `CI_JOB_TOKEN` cannot post MR notes,
-  verified live 2026-12-02).
+  verified live 2026-12-02). Use a **dedicated bot/project
+  token**: with a personal token whose identity equals the PR/MR
+  author, walkthrough state (dismissals, processed commands,
+  incremental base) could be forged by the author, so LocalCI
+  ignores prior state and warns in that case (full re-review
+  every run). The same applies when the token identity cannot
+  be resolved.
 - **`@localci` commands** (PR/MR comments, author-only, fail
   closed when the author is unknown):
   `@localci review` (full re-review), `@localci explain <id>`,
@@ -619,7 +659,7 @@ verify_fixes: false                     # run fix verification automatically in 
 
 | Key | Default | Notes |
 |---|---|---|
-| `provider.base_url` | `http://localhost:11434/v1` | https required except loopback; no userinfo/query/fragment |
+| `provider.base_url` | `http://localhost:11434/v1` | https required except loopback; no userinfo/query/fragment. The API key is sent only to loopback endpoints or operator-chosen URLs (`LOCALCI_REVIEW_BASE_URL` / serve config) — a non-loopback `base_url` from repo config alone never receives the key |
 | `provider.model` | `qwen2.5-coder` | — |
 | `provider.api` | `auto` | `auto` = loopback `:11434` → Ollama native API, else OpenAI-compatible |
 | `provider.num_ctx` | `0` (tier default: small 8192, mid 16384) | Max 262144 |

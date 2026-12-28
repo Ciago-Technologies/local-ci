@@ -18,8 +18,10 @@ import (
 // The primary suppression key is EvidenceHash + file: dismissing
 // one finding must not suppress a different bug of the same
 // category in the same file. Category+path generalisation
-// applies only when Generalize is set (explicit --generalize) or
-// for hand-edited/legacy entries with an empty evidence hash.
+// applies only when Generalize is set explicitly (--generalize):
+// an entry with an empty evidence hash and no Generalize flag
+// suppresses nothing (a hand-edited/legacy entry must not become
+// a broad category dismissal by omission).
 // hardcoded-secret findings are never suppressed without an
 // evidence-hash match.
 type Learning struct {
@@ -39,12 +41,48 @@ func LearningsPath(dir string) string {
 	return filepath.Join(dir, ".localci", "learnings.yaml")
 }
 
+// maxLearningNoteRunes caps a dismissal note (stored, rendered
+// and re-read forever; a note is a sentence, not a document).
+const maxLearningNoteRunes = 500
+
+// maxLearnings caps entries honoured from one file.
+const maxLearnings = 10000
+
+func capNote(note string) string {
+	r := []rune(strings.TrimSpace(note))
+	if len(r) > maxLearningNoteRunes {
+		return string(r[:maxLearningNoteRunes])
+	}
+	return string(r)
+}
+
+// escapeGlobPath escapes glob metacharacters in a literal file
+// path so an appended learning for e.g. `src/[id]/*.go` matches
+// only that file, never a pattern family. MatchGlob honours
+// backslash escapes.
+func escapeGlobPath(p string) string {
+	var b strings.Builder
+	for _, r := range p {
+		if strings.ContainsRune(`\*?[]`, r) {
+			b.WriteByte('\\')
+		}
+		b.WriteRune(r)
+	}
+	return b.String()
+}
+
 func parseLearnings(data []byte) ([]Learning, error) {
 	var lf learningsFile
 	dec := yaml.NewDecoder(bytes.NewReader(data))
 	dec.KnownFields(true)
 	if err := dec.Decode(&lf); err != nil && err != io.EOF {
 		return nil, fmt.Errorf("parsing learnings: %w", err)
+	}
+	if len(lf.Dismissed) > maxLearnings {
+		lf.Dismissed = lf.Dismissed[:maxLearnings]
+	}
+	for i := range lf.Dismissed {
+		lf.Dismissed[i].Note = capNote(lf.Dismissed[i].Note)
 	}
 	return lf.Dismissed, nil
 }
@@ -129,8 +167,11 @@ func Suppressed(f Finding, learnings []Learning) bool {
 		if !catMatch {
 			continue
 		}
-		hashMatch := l.EvidenceHash != "" && l.EvidenceHash == f.EvidenceHash()
-		generalised := l.Generalize || l.EvidenceHash == ""
+		// Empty evidence hashes to a constant: it must never
+		// match (every evidence-less finding would share it).
+		hashMatch := l.EvidenceHash != "" && normalizeCode(f.Evidence) != "" &&
+			l.EvidenceHash == f.EvidenceHash()
+		generalised := l.Generalize
 		if generalised {
 			if l.Path == "" {
 				continue // generalised dismissal requires a path
@@ -163,6 +204,9 @@ func AppendLearning(dir string, f Finding, note string) error {
 // generalisation choice: generalize=true records a category+path
 // learning that suppresses future findings of the category.
 func AppendLearningGeneralized(dir string, f Finding, note string, generalize bool) error {
+	if normalizeCode(f.Evidence) == "" && !generalize {
+		return fmt.Errorf("refusing to record dismissal without evidence: an empty-evidence hash would suppress unrelated findings")
+	}
 	if generalize && securityCategory(f.Category) {
 		return fmt.Errorf("refusing to generalise dismissal of security category %q: dismissals of security findings apply to the exact instance only", f.Category)
 	}
@@ -172,8 +216,8 @@ func AppendLearningGeneralized(dir string, f Finding, note string, generalize bo
 	}
 	nl := Learning{
 		Category:     f.Category,
-		Path:         f.File,
-		Note:         note,
+		Path:         escapeGlobPath(f.File),
+		Note:         capNote(note),
 		EvidenceHash: f.EvidenceHash(),
 		Generalize:   generalize,
 	}

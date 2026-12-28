@@ -1110,7 +1110,7 @@ func TestApplyFixesEndLineRange(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(dir, "a.go"), []byte("l1\nl2\nl3\nl4\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	f := Finding{File: "a.go", Line: 2, EndLine: 3, Evidence: "l2", Suggestion: "REPLACED", State: StateConfirmed}
+	f := Finding{File: "a.go", Line: 2, EndLine: 3, Evidence: "l2\nl3", Suggestion: "REPLACED", State: StateConfirmed}
 	f.ComputeID()
 	applied, _, err := ApplyFixes(dir, Result{Findings: []Finding{f}})
 	if err != nil || len(applied) != 1 {

@@ -654,20 +654,26 @@ var (
 	secretAssignPrefixRe = regexp.MustCompile("(?i)[\"']?([A-Za-z_][\\w-]*)[\"']?\\s*(?::=|:|=)\\s*")
 	secretAssignBareRe   = regexp.MustCompile(`(?i)(["']?([A-Za-z_][\w-]*)["']?\s*(?::=|:|=)\s*)[^\s'",;}\]]+`)
 	bearerRe             = regexp.MustCompile(`(?i)(bearer\s+)[A-Za-z0-9._\-]{8,}`)
-	// Authorization: Basic <base64> (also quoted JSON form).
-	basicAuthRe = regexp.MustCompile(`(?i)(authorization["']?\s*[:=]\s*["']?basic\s+)[A-Za-z0-9+/=_\-]{4,}`)
+	// Authorization: Basic/Token/ApiKey <credential> (also quoted
+	// JSON form).
+	basicAuthRe = regexp.MustCompile(`(?i)(authorization["']?\s*[:=]\s*["']?(?:basic|token|apikey|api-key|api_key)\s+)[A-Za-z0-9+/=_\-.]{4,}`)
+	// URL query credentials: ?api_key=...&access_token=...
+	queryCredRe = regexp.MustCompile(`(?i)([?&](?:api[_-]?key|access[_-]?token|refresh[_-]?token|id[_-]?token|auth[_-]?token|token|secret|client[_-]?secret|password|passwd|pwd|passphrase|session[_-]?key|key)=)[^&\s'"]+`)
+	// Cookie / Set-Cookie header values (whole line value).
+	cookieRe = regexp.MustCompile(`(?im)^([ \t]*(?:set-cookie|cookie)\s*:\s*)[^\r\n]+`)
 	// URL/DSN credentials: scheme://user:password@host (user may
 	// be empty, e.g. redis://:password@host).
 	urlCredRe = regexp.MustCompile(`(?i)([a-z][a-z0-9+.\-]*://[^\s/:@'"]*:)[^\s/@'"]+@`)
 	// DSN key=value password (postgres keyword DSNs, ADO.NET):
 	// host=db password=hunter2 dbname=app — value ends at ; or space.
-	dsnPasswordRe = regexp.MustCompile(`(?i)\b(password|passwd|pwd)(\s*=\s*)[^\s;'",]+`)
+	dsnPasswordRe = regexp.MustCompile(`(?i)\b(password|passwd|pwd|passphrase)(\s*=\s*)[^\s;'",]+`)
 	// Whole PEM private-key blocks, body included — redacting
 	// only the header left the key material in evidence.
-	pemBlockRe = regexp.MustCompile(`(?s)-----BEGIN (?:[A-Z0-9 ]+ )?PRIVATE KEY(?: BLOCK)?-----.*?-----END (?:[A-Z0-9 ]+ )?PRIVATE KEY(?: BLOCK)?-----`)
+	pemBlockRe = regexp.MustCompile(`(?is)-----BEGIN (?:[A-Z0-9 ]+ )?PRIVATE KEY(?: BLOCK)?-----.*?-----END (?:[A-Z0-9 ]+ )?PRIVATE KEY(?: BLOCK)?-----`)
 	// Unterminated PEM block (truncated evidence): header plus
-	// following base64 body lines.
-	pemOpenRe      = regexp.MustCompile(`-----BEGIN (?:[A-Z0-9 ]+ )?PRIVATE KEY(?: BLOCK)?-----(?:[ \t]*\r?\n[ \t]*[A-Za-z0-9+/=]{16,}[ \t]*)+`)
+	// following base64 body lines. Case-insensitive: a lowercase
+	// header is the same key material.
+	pemOpenRe      = regexp.MustCompile(`(?i)-----BEGIN (?:[A-Z0-9 ]+ )?PRIVATE KEY(?: BLOCK)?-----(?:[ \t]*\r?\n[ \t]*[A-Za-z0-9+/=]{16,}[ \t]*)+`)
 	tokenFormatRes = []*regexp.Regexp{
 		regexp.MustCompile(`AKIA[0-9A-Z]{16}`),
 		regexp.MustCompile(`gh[pousr]_[A-Za-z0-9_]{20,}`),
@@ -679,7 +685,7 @@ var (
 		regexp.MustCompile(`xox[baprs]-[A-Za-z0-9\-]{10,}`),
 		regexp.MustCompile(`AIza[0-9A-Za-z_\-]{30,}`),
 		regexp.MustCompile(`eyJ[A-Za-z0-9_\-]{10,}\.[A-Za-z0-9_\-]{10,}\.[A-Za-z0-9_\-]{10,}`),
-		regexp.MustCompile(`BEGIN (?:[A-Z0-9 ]+ )?PRIVATE KEY`),
+		regexp.MustCompile(`(?i)BEGIN (?:[A-Z0-9 ]+ )?PRIVATE KEY`),
 	}
 )
 
@@ -694,6 +700,12 @@ func sensitiveRedactName(name string) bool {
 		return true
 	}
 	upper := strings.ToUpper(name)
+	joined := strings.NewReplacer("_", "", "-", "").Replace(upper)
+	if strings.Contains(joined, "PASSPHRASE") || strings.Contains(joined, "CONNECTIONSTRING") ||
+		strings.Contains(joined, "CONNSTR") || upper == "COOKIE" || upper == "SET_COOKIE" ||
+		strings.HasSuffix(upper, "_COOKIE") {
+		return true
+	}
 	return strings.HasSuffix(upper, "_URL") || strings.HasSuffix(upper, "_DSN") ||
 		strings.HasSuffix(upper, "_URI") || upper == "DATABASE_URL"
 }
@@ -782,6 +794,8 @@ func RedactSecrets(s string) string {
 	out = pemOpenRe.ReplaceAllString(out, "***")
 	out = basicAuthRe.ReplaceAllString(out, `$1***`)
 	out = bearerRe.ReplaceAllString(out, `$1***`)
+	out = queryCredRe.ReplaceAllString(out, `$1***`)
+	out = cookieRe.ReplaceAllString(out, `$1***`)
 	out = urlCredRe.ReplaceAllString(out, `$1***@`)
 	out = dsnPasswordRe.ReplaceAllString(out, `$1$2***`)
 	out = redactQuotedAssignments(out)

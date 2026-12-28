@@ -120,7 +120,7 @@ func (s *Server) resolveIdentityAsync(ctx context.Context) {
 		if id, err := s.runner.gl.Identity(idCtx); err == nil {
 			s.runner.setIdentity(id)
 		} else if ctx.Err() == nil {
-			s.log.Warn("could not resolve GitLab identity (reporting only; command handling unaffected)", "err", err.Error())
+			s.log.Warn("could not resolve GitLab identity: walkthrough state will be ignored until identity resolves, and a personal token (identity == MR author) cannot carry trusted state — use a dedicated bot/project token", "err", err.Error())
 		}
 	}()
 }
@@ -150,7 +150,11 @@ func (s *Server) handleGitLabWebhook(w http.ResponseWriter, req *http.Request) {
 		http.Error(w, "unauthorized", http.StatusUnauthorized)
 		return
 	}
-	if uuid := req.Header.Get("X-Gitlab-Event-UUID"); uuid != "" && !s.markSeen(uuid) {
+	// Dedupe is recorded only AFTER a job is successfully
+	// enqueued (below): marking seen up front would swallow the
+	// platform's retry when enqueue/parse failed.
+	uuid := req.Header.Get("X-Gitlab-Event-UUID")
+	if uuid != "" && s.isSeen(uuid) {
 		writeJSON(w, http.StatusOK, map[string]any{"status": "duplicate delivery ignored"})
 		return
 	}
@@ -185,6 +189,7 @@ func (s *Server) handleGitLabWebhook(w http.ResponseWriter, req *http.Request) {
 			http.Error(w, "shutting down", http.StatusServiceUnavailable)
 			return
 		}
+		s.markSeen(uuid)
 		writeJSON(w, http.StatusOK, map[string]any{"status": "queued"})
 	case noteEv != nil:
 		if _, ok := s.cfg.Project(noteEv.ProjectPath); !ok {
@@ -211,15 +216,29 @@ func (s *Server) handleGitLabWebhook(w http.ResponseWriter, req *http.Request) {
 			http.Error(w, "shutting down", http.StatusServiceUnavailable)
 			return
 		}
+		s.markSeen(uuid)
 		writeJSON(w, http.StatusOK, map[string]any{"status": "queued"})
 	default:
 		writeJSON(w, http.StatusOK, map[string]any{"status": "ignored (unhandled event)"})
 	}
 }
 
-// markSeen records a delivery UUID; false = already seen.
+// isSeen reports whether a delivery UUID was already recorded
+// (after a successful enqueue). Entries expire after an hour.
+func (s *Server) isSeen(uuid string) bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	t, ok := s.seenUUID[uuid]
+	return ok && time.Since(t) <= time.Hour
+}
+
+// markSeen records a delivery UUID after successful enqueue;
+// false = already seen. Empty UUID is a no-op (returns true).
 // Entries expire after an hour (GitLab retries within minutes).
 func (s *Server) markSeen(uuid string) bool {
+	if uuid == "" {
+		return true
+	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	now := time.Now()

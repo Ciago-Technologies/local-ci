@@ -63,6 +63,20 @@ const maxStateIDs = 500
 // IDs are dropped first when even the per-list caps overflow it.
 const maxStateBytes = 40000
 
+// AddProcessedCommand records a comment ID once (a comment with
+// several commands, or a redelivery, must not grow duplicates).
+func AddProcessedCommand(st *PRState, id string) {
+	if id == "" {
+		return
+	}
+	for _, existing := range st.ProcessedCommands {
+		if existing == id {
+			return
+		}
+	}
+	st.ProcessedCommands = keepRecent(append(st.ProcessedCommands, id), maxStateIDs)
+}
+
 func keepRecent(ids []string, n int) []string {
 	if len(ids) <= n {
 		return ids
@@ -398,6 +412,12 @@ type PRPoster struct {
 	// serve service sets them from the MR's diff_refs.
 	DiffBaseSHA  string
 	DiffStartSHA string
+	// Author is the PR/MR author login, when the caller knows
+	// it. FetchState refuses walkthrough state when the token
+	// identity IS the author (personal token): the author could
+	// forge the state marker (dismissals, processed commands,
+	// incremental base) in a comment of their own.
+	Author string
 
 	identity        string
 	identityFetched bool
@@ -557,6 +577,21 @@ func (p *PRPoster) FetchState(ctx context.Context) (PRState, string, error) {
 	identity, err := p.fetchIdentity(ctx)
 	if err != nil {
 		// Fail closed: no identity, no trusted state.
+		p.Warnings = append(p.Warnings, "could not resolve token identity; ignoring prior walkthrough state (use a dedicated bot/project token for trusted state)")
+		return PRState{}, "", nil
+	}
+	author := p.Author
+	if author == "" {
+		if meta, merr := p.FetchPRMeta(ctx); merr == nil {
+			author = meta.Author
+		}
+	}
+	if author != "" && strings.EqualFold(identity, author) {
+		// Personal token: state authored by "us" is equally
+		// authorable by the PR author, so it proves nothing.
+		// Ignore it (full re-review, no forged dismissals) and
+		// warn: a dedicated bot/project token restores state.
+		p.Warnings = append(p.Warnings, "token identity equals the PR/MR author (personal token); ignoring walkthrough state — use a dedicated bot/project token so state cannot be forged by the author")
 		return PRState{}, "", nil
 	}
 	var found PRState

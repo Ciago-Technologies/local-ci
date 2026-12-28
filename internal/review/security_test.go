@@ -105,9 +105,21 @@ dismissed:
 		cfg.RequestChangesOn != "critical" || cfg.NoModel {
 		t.Fatalf("PR head gate settings leaked into PR config: %+v", cfg)
 	}
-	if got := cfg.Provider.APIKey(); got != "base-key" {
-		t.Fatalf("APIKey = %q, want base-key (CI token must never be the model key)", got)
+	// Base-ref config is still repo config: its non-loopback
+	// base_url receives no key until the operator sets
+	// LOCALCI_REVIEW_BASE_URL. The CI token is never the key.
+	if got := cfg.Provider.APIKey(); got != "" {
+		t.Fatalf("APIKey = %q, want withheld (CI token must never be the model key)", got)
 	}
+	t.Setenv("LOCALCI_REVIEW_BASE_URL", "https://base.example.com/v1")
+	cfgOp, _, err := LoadConfigPR(dir, baseSHA)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := cfgOp.Provider.APIKey(); got != "base-key" {
+		t.Fatalf("operator-set base_url APIKey = %q, want base-key", got)
+	}
+	_ = os.Setenv("LOCALCI_REVIEW_BASE_URL", "")
 	joined := strings.Join(notes, "\n")
 	if !strings.Contains(joined, "ignored") {
 		t.Fatalf("expected gate-change note, got %v", notes)
@@ -137,7 +149,7 @@ dismissed:
 
 func TestPipelinePRLearningsFromBase(t *testing.T) {
 	dir := gitInitRepo(t)
-	writeRepoFile(t, dir, ".localci/learnings.yaml", "dismissed:\n  - category: nil-deref\n    path: db.go\n")
+	writeRepoFile(t, dir, ".localci/learnings.yaml", "dismissed:\n  - category: nil-deref\n    path: db.go\n    generalize: true\n")
 	baseSHA := gitCommitAll(t, dir, "base learnings")
 	writeRepoFile(t, dir, ".localci/learnings.yaml", "dismissed:\n  - category: logic\n")
 	gitCommitAll(t, dir, "head learnings")

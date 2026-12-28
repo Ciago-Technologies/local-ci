@@ -176,13 +176,21 @@ func (p *Pipeline) Run(ctx context.Context, cs ChangeSet) (Result, error) {
 			switch verdict {
 			case evidenceOK:
 				f.Line = line
+				// Clamp EndLine to the validated evidence range:
+				// a model-supplied end_line beyond the verbatim
+				// evidence must never widen a suggestion's
+				// replacement range (single-line evidence
+				// clears any claimed multi-line range).
 				if endLine > f.Line {
 					f.EndLine = endLine
+				} else {
+					f.EndLine = 0
 				}
 				fd := byPath[f.File]
 				f.ContextOnly = !(fd != nil && fd.AddedSet()[f.Line])
 				evidenced = append(evidenced, evidencedFinding{f: f, extra: extra})
 			case evidenceNeedsValidation:
+				f.EndLine = 0 // unvalidated range never carries
 				f.State = StateNeedsValidation
 				f.MissingFact = "file content unavailable to verify the cited evidence"
 				fd := byPath[f.File]
@@ -340,9 +348,7 @@ func (p *Pipeline) Run(ctx context.Context, cs ChangeSet) (Result, error) {
 		} else if p.Index != nil {
 			content, _ = p.Index.Content(f.File)
 		}
-		if content != "" {
-			f.SuggestionReady = SuggestionEvidenceOK(*f, content)
-		}
+		f.SuggestionReady = content != "" && SuggestionEvidenceOK(*f, content)
 	}
 	res.TotalAdded = cs.TotalAdded
 	for _, fd := range cs.Files {
@@ -865,8 +871,13 @@ func mergeFindings(a, b Finding) Finding {
 	}
 	if merged.Suggestion == "" && loser.Suggestion != "" {
 		merged.Suggestion = loser.Suggestion
-		if loser.EndLine > merged.EndLine {
+		// The suggestion replaces exactly the range its own
+		// evidence validated: carry that range only when the
+		// anchors agree, never widen the winner's range.
+		if loser.Line == merged.Line {
 			merged.EndLine = loser.EndLine
+		} else {
+			merged.EndLine = 0
 		}
 	}
 	if merged.Symbol == "" {

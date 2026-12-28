@@ -110,6 +110,9 @@ func parseGitHubEvent(eventType string, body []byte) (*MREvent, *NoteEvent, erro
 		if ev.Action != "created" {
 			return nil, nil, nil
 		}
+		if ev.Repository.FullName == "" || ev.Issue.Number <= 0 || ev.Comment.ID <= 0 {
+			return nil, nil, fmt.Errorf("issue_comment event missing repo, PR number or comment id")
+		}
 		return nil, &NoteEvent{
 			ProjectPath: ev.Repository.FullName, MRIID: ev.Issue.Number,
 			NoteID: ev.Comment.ID, Body: ev.Comment.Body, Author: ev.Comment.User.Login,
@@ -150,7 +153,8 @@ func (s *Server) handleGitHubWebhook(w http.ResponseWriter, req *http.Request) {
 		http.Error(w, "unauthorized", http.StatusUnauthorized)
 		return
 	}
-	if delivery := req.Header.Get("X-GitHub-Delivery"); delivery != "" && !s.markSeen("gh:"+delivery) {
+	delivery := req.Header.Get("X-GitHub-Delivery")
+	if delivery != "" && s.isSeen("gh:"+delivery) {
 		writeJSON(w, http.StatusOK, map[string]any{"status": "duplicate delivery ignored"})
 		return
 	}
@@ -178,6 +182,9 @@ func (s *Server) handleGitHubWebhook(w http.ResponseWriter, req *http.Request) {
 	// account restoration). Events are acknowledged and logged
 	// so the webhook can be wired and tested end to end; CI
 	// mode remains the GitHub review path until then.
+	if delivery != "" {
+		s.markSeen("gh:" + delivery)
+	}
 	s.log.Info("github event received (adapter pending App registration; CI mode remains the GitHub path)",
 		"event", req.Header.Get("X-GitHub-Event"), "repo", path)
 	writeJSON(w, http.StatusOK, map[string]any{"status": "acknowledged (github adapter pending registration)"})

@@ -36,7 +36,7 @@ jobs:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
 
       - name: LocalCI — local vs CI
-        uses: Ciago-Technologies/local-ci@v0.17.2
+        uses: Ciago-Technologies/local-ci@v0.17.3
         with:
           local-fingerprint: .localci/local.json
           fail-on-diff: 'true'

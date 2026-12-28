@@ -66,8 +66,14 @@ func TestHardenedBuildArgs(t *testing.T) {
 	if !strings.Contains(joinedEnv, "SECRET_TOKEN=supersecret") {
 		t.Error("clientEnv missing assignment value")
 	}
-	if strings.LastIndex(joinedEnv, "HOME=/custom") < strings.LastIndex(joinedEnv, "HOME=/tmp") {
-		t.Error("explicit HOME should override HOME=/tmp in clientEnv")
+	// HOME is client-control (docker config/credential-helper
+	// lookup): a workflow/service HOME assignment is stripped,
+	// only the operator HOME=/tmp default remains.
+	if strings.Contains(joinedEnv, "HOME=/custom") {
+		t.Error("clientEnv must strip HOME assignments (client-control)")
+	}
+	if !strings.Contains(joinedEnv, "HOME=/tmp") {
+		t.Error("clientEnv missing HOME=/tmp")
 	}
 	// Service args: limits + bare env.
 	svc := strings.Join(ServiceStartArgsForSpec(ServiceSpec{

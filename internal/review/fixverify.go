@@ -158,7 +158,18 @@ func patchedContent(content string, f Finding) (string, bool) {
 	if normalizeCode(f.Evidence) == "" {
 		return "", false
 	}
-	if !evidenceMatches(strings.Join(lines[f.Line-1:end], "\n"), f.Evidence) {
+	rangeText := strings.Join(lines[f.Line-1:end], "\n")
+	if end > f.Line {
+		// Multi-line replacement requires the evidence to be
+		// a verbatim quote of the WHOLE Line..EndLine range
+		// (whitespace-normalised, redacted form allowed). A
+		// quote of one line inside a wider claimed range must
+		// never authorise deleting the rest of the range.
+		ev := normalizeCode(f.Evidence)
+		if ev != normalizeCode(rangeText) && ev != normalizeCode(RedactSecrets(rangeText)) {
+			return "", false
+		}
+	} else if !evidenceMatches(rangeText, f.Evidence) {
 		return "", false
 	}
 	suggLines := strings.Split(sugg, "\n")

@@ -134,7 +134,7 @@ func TestRun_DryRunWithService(t *testing.T) {
 		t.Fatalf("dry run with service code=%d err=%v", code, err)
 	}
 	s := out.String()
-	for _, want := range []string{"docker run -d --name localci-postgres --network localci-net --network-alias postgres --pids-limit 1024 --memory 4g postgres:16", "docker run", "left running", "docker rm -f localci-postgres"} {
+	for _, want := range []string{"docker run -d --name localci-postgres --label localci.spec-hash=", "--network localci-net --network-alias postgres --pids-limit 1024 --memory 4g postgres:16", "docker run", "left running", "docker rm -f localci-postgres"} {
 		if !strings.Contains(s, want) {
 			t.Errorf("dry run with service output missing %q:\n%s", want, s)
 		}
@@ -162,7 +162,7 @@ func TestRun_WithServiceStartsItFirst(t *testing.T) {
 		t.Errorf("exit code = %d, want 3", code)
 	}
 	calls, _ := os.ReadFile(filepath.Join(bin, "calls.txt"))
-	if !strings.Contains(string(calls), "run -d --name localci-postgres --network localci-net --network-alias postgres --pids-limit 1024 --memory 4g postgres:16") {
+	if !strings.Contains(string(calls), "run -d --name localci-postgres --label localci.spec-hash=") || !strings.Contains(string(calls), "--network localci-net --network-alias postgres --pids-limit 1024 --memory 4g postgres:16") {
 		t.Errorf("docker calls missing service start: %s", calls)
 	}
 	if !strings.Contains(errOut.String(), "localci-postgres") {

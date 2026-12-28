@@ -429,9 +429,28 @@ func generatedContent(content string) bool {
 // reported in stats (and returned as err) but the lexical index is
 // still saved and usable.
 func BuildOrRefreshIndex(ctx context.Context, dir string, cfg Config, embedder Embedder) (*Index, IndexStats, error) {
+	return buildOrRefreshIndex(ctx, dir, cfg, embedder, true)
+}
+
+// BuildOrRefreshIndexUntrusted is BuildOrRefreshIndex for PR/serve
+// mode, where the checkout is attacker-controlled: a committed or
+// planted .localci/index (index.json / embeddings.json) is NEVER
+// trusted — not even hash-matching entries, whose symbols/refs or
+// vectors could be fabricated for real file contents to poison
+// retrieval and cross-file rules. The index is rebuilt from file
+// contents and embeddings are recomputed. Local mode keeps the
+// incremental cache (BuildOrRefreshIndex).
+func BuildOrRefreshIndexUntrusted(ctx context.Context, dir string, cfg Config, embedder Embedder) (*Index, IndexStats, error) {
+	return buildOrRefreshIndex(ctx, dir, cfg, embedder, false)
+}
+
+func buildOrRefreshIndex(ctx context.Context, dir string, cfg Config, embedder Embedder, trustExisting bool) (*Index, IndexStats, error) {
 	start := time.Now()
 	stats := IndexStats{}
-	existing, _ := LoadIndex(dir) // nil when absent/corrupt → full build
+	var existing *Index
+	if trustExisting {
+		existing, _ = LoadIndex(dir) // nil when absent/corrupt → full build
+	}
 
 	paths, err := listRepoFiles(dir)
 	if err != nil {
@@ -444,6 +463,9 @@ func BuildOrRefreshIndex(ctx context.Context, dir string, cfg Config, embedder E
 		Files:    map[string]*FileIndex{},
 		dir:      dir,
 		contents: map[string]string{},
+	}
+	if len(paths) > maxIndexFiles {
+		paths = paths[:maxIndexFiles] // hostile/huge checkout cap
 	}
 	seen := map[string]bool{}
 	for _, p := range paths {
@@ -533,6 +555,20 @@ type embeddingRecord struct {
 
 const maxIndexJSONBytes = 256 << 20
 
+// Count caps for a persisted index: a planted/corrupt index.json
+// must not exhaust memory or CPU in derive/retrieval. Generous
+// for real repos; exceeding any cap rejects the index (callers
+// rebuild). Embeddings get the same treatment.
+const (
+	maxIndexFiles      = 200000
+	maxIndexSymbols    = 2000000
+	maxIndexRefs       = 5000000
+	maxIndexImports    = 1000000
+	maxEmbeddingVecs   = 200000
+	maxEmbeddingDim    = 8192
+	maxEmbeddingFloats = 64000000
+)
+
 // LoadIndex reads a persisted index. Derived structures (docs,
 // term frequencies) are rebuilt from file contents on disk.
 func LoadIndex(dir string) (*Index, error) {
@@ -550,6 +586,21 @@ func LoadIndex(dir string) (*Index, error) {
 	if ix.Files == nil {
 		return nil, fmt.Errorf("index is structurally invalid (no files map; rebuild with localci index)")
 	}
+	if len(ix.Files) > maxIndexFiles {
+		return nil, fmt.Errorf("index has %d files, over the %d cap (rebuild with localci index)", len(ix.Files), maxIndexFiles)
+	}
+	symbols, refs, imports := 0, 0, 0
+	for _, fi := range ix.Files {
+		if fi == nil {
+			continue
+		}
+		symbols += len(fi.Symbols)
+		refs += len(fi.Refs)
+		imports += len(fi.Imports)
+	}
+	if symbols > maxIndexSymbols || refs > maxIndexRefs || imports > maxIndexImports {
+		return nil, fmt.Errorf("index counts over cap (symbols %d, refs %d, imports %d; rebuild with localci index)", symbols, refs, imports)
+	}
 	// Drop nil file entries from a corrupt/hand-edited index
 	// instead of panicking downstream.
 	for p, fi := range ix.Files {
@@ -565,13 +616,24 @@ func LoadIndex(dir string) (*Index, error) {
 	ix.contents = map[string]string{}
 	if edata, err := readBoundedFile(embeddingsPath(dir), maxIndexJSONBytes, true); err == nil {
 		var ef embeddingsFile
-		if json.Unmarshal(edata, &ef) == nil {
-			ix.embModel = ef.Model
-			ix.embeddings = map[string][]float64{}
-			ix.embHashes = map[string]string{}
-			for id, rec := range ef.Vectors {
-				ix.embeddings[id] = rec.Vec
-				ix.embHashes[id] = rec.Hash
+		if json.Unmarshal(edata, &ef) == nil && len(ef.Vectors) <= maxEmbeddingVecs {
+			floats := 0
+			oversized := false
+			for _, rec := range ef.Vectors {
+				floats += len(rec.Vec)
+				if len(rec.Vec) > maxEmbeddingDim || floats > maxEmbeddingFloats {
+					oversized = true
+					break
+				}
+			}
+			if !oversized {
+				ix.embModel = ef.Model
+				ix.embeddings = map[string][]float64{}
+				ix.embHashes = map[string]string{}
+				for id, rec := range ef.Vectors {
+					ix.embeddings[id] = rec.Vec
+					ix.embHashes[id] = rec.Hash
+				}
 			}
 		}
 	}

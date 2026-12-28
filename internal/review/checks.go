@@ -254,7 +254,10 @@ func DecideReviewState(res Result, cfg Config) string {
 			return "REQUEST_CHANGES"
 		}
 	}
-	if cfg.ApproveWhenClean {
+	// Never auto-approve on a model-only clean bill that the
+	// model never actually gave: provider unavailable is not
+	// "clean", however the opt-in is set.
+	if cfg.ApproveWhenClean && !res.ModelUnavailable {
 		confirmed := 0
 		needsValidation := 0
 		for _, f := range res.Findings {

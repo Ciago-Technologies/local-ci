@@ -58,6 +58,11 @@ type Command struct {
 // code, prose like `see "@localci review"` — never trigger.
 var commandRe = regexp.MustCompile(`(?i)^[ \t]*@localci\s+(review|explain|fix|dismiss|docstring)\b[ \t]*([0-9a-f]{6,64})?[ \t]*(.*)`)
 
+// maxCommandsPerComment caps commands honoured from one comment:
+// a comment stuffed with hundreds of @localci lines must not
+// amplify into hundreds of replies/actions.
+const maxCommandsPerComment = 10
+
 // ParseCommands extracts @localci commands from a comment body.
 // Only author comments are honoured — the caller filters by
 // author; LocalCI's own comments (markers) never parse.
@@ -71,8 +76,11 @@ func ParseCommands(c PRComment) []Command {
 		if m == nil {
 			continue
 		}
+		if len(out) >= maxCommandsPerComment {
+			break
+		}
 		kind := strings.ToLower(m[1])
-		cmd := Command{Kind: kind, FindingID: strings.ToLower(m[2]), Note: strings.TrimSpace(m[3]), Comment: c}
+		cmd := Command{Kind: kind, FindingID: strings.ToLower(m[2]), Note: capNote(m[3]), Comment: c}
 		if kind != CmdReview && kind != CmdDocstring && cmd.FindingID == "" {
 			continue // explain/fix/dismiss need a finding id
 		}
@@ -204,8 +212,9 @@ func NewCommands(comments []PRComment, author string, processed []string) []Comm
 			continue // only the PR author may drive LocalCI
 		}
 		if done[c.ID] {
-			continue
+			continue // processed, or duplicate delivery in the list
 		}
+		done[c.ID] = true
 		out = append(out, ParseCommands(c)...)
 	}
 	return out

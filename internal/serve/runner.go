@@ -71,7 +71,30 @@ func (r *runner) posterForMR(job Job, mr *MRInfo, workDir string) *review.PRPost
 	p := r.poster(job.ProjectID, job.MRIID, job.ProjectPath, workDir)
 	p.DiffBaseSHA = mr.BaseSHA
 	p.DiffStartSHA = mr.StartSHA
+	p.Author = mr.Author
 	return p
+}
+
+// verifyProjectBinding binds the webhook's numeric project ID
+// to the allowlisted project path via the API: allowlisting and
+// cloning key on the path, API calls key on the ID, so a payload
+// pairing an allowlisted path with another project's ID must
+// never run (it would post/clone across projects).
+func (r *runner) verifyProjectBinding(ctx context.Context, job Job) error {
+	if job.ProjectID <= 0 {
+		return fmt.Errorf("webhook project id %d is invalid", job.ProjectID)
+	}
+	if job.MRIID <= 0 {
+		return fmt.Errorf("webhook MR iid %d is invalid", job.MRIID)
+	}
+	path, err := r.gl.ProjectPath(ctx, job.ProjectID)
+	if err != nil {
+		return fmt.Errorf("verifying project binding: %w", err)
+	}
+	if path != job.ProjectPath {
+		return fmt.Errorf("webhook project id %d belongs to %q, not allowlisted %q — refusing", job.ProjectID, path, job.ProjectPath)
+	}
+	return nil
 }
 
 // validSHA reports whether s is a full commit id (SHA-1 or
@@ -97,6 +120,9 @@ func (r *runner) RunReviewJob(ctx context.Context, job Job) error {
 	proj, ok := r.cfg.Project(job.ProjectPath)
 	if !ok {
 		return fmt.Errorf("project %q is not allowlisted", job.ProjectPath)
+	}
+	if err := r.verifyProjectBinding(ctx, job); err != nil {
+		return err
 	}
 	mr, err := r.gl.FetchMR(ctx, job.ProjectID, job.MRIID)
 	if err != nil {
@@ -219,7 +245,7 @@ func (r *runner) reviewMR(ctx context.Context, job Job, proj ProjectConfig, mr *
 		if embedder != nil {
 			emb = embedder
 		}
-		ix, _, ierr := review.BuildOrRefreshIndex(ctx, work, cfg, emb)
+		ix, _, ierr := review.BuildOrRefreshIndexUntrusted(ctx, work, cfg, emb)
 		if ierr != nil && ix == nil {
 			r.log.Warn("repo index unavailable; continuing without context", "err", ierr.Error())
 		} else {
@@ -246,7 +272,7 @@ func (r *runner) reviewMR(ctx context.Context, job Job, proj ProjectConfig, mr *
 
 	// Process commands against this run's findings.
 	for _, cmd := range commands {
-		prevState.ProcessedCommands = append(prevState.ProcessedCommands, cmd.Comment.ID)
+		review.AddProcessedCommand(&prevState, cmd.Comment.ID)
 		r.handleCommand(ctx, job, proj, mr, work, poster, pipe, &res, &prevState, cmd, cs)
 	}
 
@@ -282,6 +308,9 @@ func (r *runner) RunCommandJob(ctx context.Context, job Job) error {
 	}
 	if job.Note == nil {
 		return fmt.Errorf("command job without note")
+	}
+	if err := r.verifyProjectBinding(ctx, job); err != nil {
+		return err
 	}
 	note := job.Note
 	// Never react to system notes or to our own output. Our
@@ -324,8 +353,13 @@ func (r *runner) RunCommandJob(ctx context.Context, job Job) error {
 	prevState := saved.PRState
 
 	// A review command (or no stored findings yet) runs the full
-	// review cycle, which also processes these commands.
-	needsReview := len(saved.LastFindings) == 0
+	// review cycle, which also processes these commands. Stored
+	// findings from a DIFFERENT head are stale: explain/fix/
+	// dismiss against them could post suggestions for lines that
+	// moved or vanished, so a head change also forces the full
+	// cycle (which revalidates evidence at the current head).
+	needsReview := len(saved.LastFindings) == 0 ||
+		(saved.HeadSHA != "" && saved.HeadSHA != mr.HeadSHA)
 	for _, cmd := range commands {
 		if cmd.Kind == review.CmdReview || cmd.Kind == review.CmdDocstring {
 			needsReview = true
@@ -349,12 +383,12 @@ func (r *runner) RunCommandJob(ctx context.Context, job Job) error {
 	cs := review.BuildChangeSet(work, diff, cfg)
 	pipe := &review.Pipeline{Cfg: cfg, Dir: work, PRMode: true, BaseRef: mr.BaseSHA}
 	if cfg.Context.Enabled {
-		if ix, _, ierr := review.BuildOrRefreshIndex(ctx, work, cfg, nil); ierr == nil || ix != nil {
+		if ix, _, ierr := review.BuildOrRefreshIndexUntrusted(ctx, work, cfg, nil); ierr == nil || ix != nil {
 			pipe.Index = ix
 		}
 	}
 	for _, cmd := range commands {
-		prevState.ProcessedCommands = append(prevState.ProcessedCommands, cmd.Comment.ID)
+		review.AddProcessedCommand(&prevState, cmd.Comment.ID)
 		r.handleCommand(ctx, job, proj, mr, work, poster, pipe, &res, &prevState, cmd, cs)
 	}
 	saved.PRState = prevState
@@ -380,6 +414,16 @@ func (r *runner) handleCommand(ctx context.Context, job Job, proj ProjectConfig,
 		}
 	case review.CmdFix:
 		f, rerr := review.ResolveFindingID(res.Findings, cmd.FindingID)
+		if rerr == nil && pipe.Index != nil {
+			// Revalidate the suggestion (incl. its exact range)
+			// against current head content: stored findings must
+			// not carry a stale/forged SuggestionReady or EndLine.
+			if content, ok := pipe.Index.Content(f.File); ok {
+				f.SuggestionReady = review.SuggestionEvidenceOK(f, content)
+			} else {
+				f.SuggestionReady = false
+			}
+		}
 		if rerr != nil {
 			_ = poster.PostReply(ctx, cmd, "Finding `"+cmd.FindingID+"` could not be resolved: "+rerr.Error())
 		} else if review.OneClickAllowed(f) {

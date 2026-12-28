@@ -283,7 +283,7 @@ func (c *Config) providerConfig() review.ProviderConfig {
 		BaseURL:         c.Provider.BaseURL,
 		Model:           c.Provider.Model,
 		EmbeddingsModel: c.Provider.EmbeddingsModel,
-	}.WithOperatorAPIKeyEnv(c.Provider.APIKeyEnv)
+	}.WithOperatorAPIKeyEnv(c.Provider.APIKeyEnv).WithOperatorBaseURL()
 }
 
 // validateCloneURL restricts operator clone URLs to https (http
