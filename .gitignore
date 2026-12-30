@@ -24,3 +24,7 @@ localci
 # Secrets / local env — never commit real values (.env.example is the template)
 .env*
 !.env.example
+
+zap-report/
+.sonar/
+coverage.out

@@ -1,0 +1,73 @@
+name: Security scan (SonarQube + OWASP ZAP)
+
+# Free/self-hosted scanners only. Sonar job runs only when the
+# repo variable SONAR_ENABLED=true (needs SONAR_HOST_URL variable
+# + SONAR_TOKEN secret pointing at your own SonarQube server).
+# ZAP baseline runs against a throwaway localhost serve instance
+# in the runner — never production. See docs/SECURITY-SCANNING.md.
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  sonar:
+    if: vars.SONAR_ENABLED == 'true'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          fetch-depth: 0 # Sonar needs full history for blame/new-code
+      - uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff # v5
+        with:
+          go-version: "1.26.12"
+      - name: Coverage for Sonar
+        run: go test -coverprofile=coverage.out ./...
+      - name: SonarQube scan (self-hosted)
+        env:
+          SONAR_TOKEN: ${{ secrets.SONAR_TOKEN }}
+          SONAR_HOST_URL: ${{ vars.SONAR_HOST_URL }}
+        run: |
+          docker run --rm --cpus=2 --memory=2g \
+            -e SONAR_TOKEN -e SONAR_HOST_URL \
+            -v "$PWD:/usr/src" sonarsource/sonar-scanner-cli:latest
+      # Quality gate is optional/advisory until the server has a
+      # baseline; uncomment to make it blocking:
+      # - run: docker run --rm -e SONAR_TOKEN -e SONAR_HOST_URL -v "$PWD:/usr/src" sonarsource/sonar-scanner-cli:latest -Dsonar.qualitygate.wait=true
+
+  zap-baseline:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff # v5
+        with:
+          go-version: "1.26.12"
+      - run: go build -o localci .
+      - name: Start throwaway serve instance (localhost, dummy secrets)
+        env:
+          LOCALCI_GITLAB_TOKEN: dummy-zap-test-token
+          LOCALCI_WEBHOOK_SECRET: dummy-zap-webhook-secret-0123456789
+        run: |
+          mkdir -p /tmp/zap-serve-state
+          cat > /tmp/zap-serve.yaml <<'YAML'
+          listen: 127.0.0.1:14100
+          state_dir: /tmp/zap-serve-state
+          projects:
+            - path: zap-test/zap-test
+          provider:
+            mode: none
+          YAML
+          ./localci serve --config /tmp/zap-serve.yaml &
+          for i in $(seq 1 30); do curl -fsS http://127.0.0.1:14100/healthz && break; sleep 1; done
+      - name: OWASP ZAP baseline (localhost only)
+        run: sh scripts/zap-baseline.sh 14100
+      - uses: actions/upload-artifact@ea165f8d65b6e75b0f6068f0fab6b93413a77542 # v4
+        if: always()
+        with:
+          name: zap-baseline-report
+          path: zap-report/

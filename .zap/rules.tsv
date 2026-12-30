@@ -1,0 +1,9 @@
+# OWASP ZAP baseline rules for localci serve (localhost test instance).
+# Format: rule-id<TAB>action<TAB>reason. Actions: FAIL/WARN/IGNORE.
+# Keep this list short: every IGNORE needs a reason, reviewed per release.
+# 10049 = Storable/Cacheable Content: /healthz JSON, no sensitive data.
+10049	IGNORE	healthz/readyz status JSON only, no sensitive data
+# 10020 = Missing Anti-clickjacking Header: serve has no HTML UI.
+10020	WARN	no HTML UI served; keep visible, fix with header if UI added
+# 10021 = X-Content-Type-Options missing: warn until header added.
+10021	WARN	track header hardening, do not silence
