@@ -61,11 +61,9 @@ def valid_api_base(api: str) -> bool:
         return False
     if not u.hostname or u.username or u.password or u.query or u.fragment:
         return False
-    if u.scheme == "https":
-        return True
-    if u.scheme == "http" and u.hostname in LOOPBACK_HOSTS:
-        return True
-    return False
+    return u.scheme == "https" or (
+        u.scheme == "http" and u.hostname in LOOPBACK_HOSTS
+    )
 
 
 def main() -> int:

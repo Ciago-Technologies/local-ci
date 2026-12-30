@@ -9,11 +9,12 @@ Two free, self-hosted scanners complement the built-in audits
 | OWASP ZAP baseline | HTTP surface of `localci serve` (headers, info leak) | CI/localhost test instance only |
 
 ## SonarQube setup (operator, one time)
-1. Run SonarQube Community Build on your own host/VM with
-   resource caps (e.g. Docker `--cpus=2 --memory=2g`; it needs
-   ~2 GiB). Do not expose it publicly without auth/TLS.
-2. Create project `ciago-technologies_local-ci`, generate a
-   project token.
+1. Ciago: one shared SonarQube Community server on the OCI VM,
+   loopback-only (`127.0.0.1:19001`), resource-capped. Do not
+   deploy a second server or expose it publicly. External
+   operators: run your own capped instance, auth/TLS required.
+2. Project key is `ciago-localci` (already created on the
+   shared server); token is a CI secret, never committed.
 3. GitHub: repo variable `SONAR_ENABLED=true`,
    `SONAR_HOST_URL=https://your-sonar`, secret `SONAR_TOKEN`.
    GitLab: CI/CD variables `SONAR_HOST_URL` + masked/protected
