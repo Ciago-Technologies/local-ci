@@ -40,3 +40,4 @@ proof log; it is updated monthly.
 | Month | Release | Users/partners | Contributors | Notes |
 |---|---|---|---|---|
 | 2026-12 | v0.16.1 | 18 design-partner teams contacted, replies pending | core team | GitHub release + topics fixed; CoC/AI policy/issue templates added |
+| 2027-01 | v0.17.3 (28 Dec 2026, GitHub + GitLab) | 18 design-partner teams contacted, 0 replies, 0 onboarded | core team only; no outside contributors merged | GitHub 0 stars / 0 forks / 8 open issues; GitLab 0 stars / 0 forks; SonarQube first scan 30 Dec: 0 bugs/vulns/hotspots, 76.2% coverage |
